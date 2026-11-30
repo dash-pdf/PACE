@@ -195,7 +195,7 @@ def test_stage3_simulator_run_on_2026_round_5():
 
     all_events = rr[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
     prior_events = [(int(s), int(r)) for s, r in all_events if (s < 2026) or (s == 2026 and r < 5)]
-    train_dfs = [pipeline.compile_features_for_event(s, r, horizon="H3") for s, r in prior_events[:10]]
+    train_dfs = [pipeline.compile_features_for_event(s, r, horizon="H3", include_outcomes=True) for s, r in prior_events[:10]]
     full_train = pd.concat([d for d in train_dfs if not d.empty], ignore_index=True)
 
     ridge = RidgePositionRegressor().fit(full_train[feature_cols].fillna(0.0), full_train["target_rank"].values)

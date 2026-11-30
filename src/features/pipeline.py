@@ -455,7 +455,7 @@ class FeaturePipeline:
         round_num: int,
         horizon: str = "H3",
         affinity_hypothesis: str = "H1",
-        include_outcomes: bool = True,
+        include_outcomes: bool = False,
         cutoff: Optional[PredictionCutoff] = None,
         entry_list: Optional[List[Tuple[str, str]]] = None,
     ) -> pd.DataFrame:

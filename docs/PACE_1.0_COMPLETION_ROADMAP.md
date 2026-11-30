@@ -229,7 +229,7 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
     - Implement the 4-tier participant discovery hierarchy (official entry list $\to$ horizon-eligible practice/qualifying $\to$ flagged fallback prior-round + substitutions $\to$ unresolved).
     - Filter `self.laps` strictly to prior rounds before `calculate_pace_consistency_cv`.
     - Wire `self.practice_laps` into `H2` (FP1/FP2) and `H3` (FP1–FP3).
-    - Resolve `CanonicalCircuitLayout`, `resolve_constructor_for_season`, and `F1ScoringRules` for the target season.
+    - Resolve `CanonicalCircuitLayout` and `resolve_constructor_for_season` for the target season. *(Note: `F1ScoringRules` in `src/data/championship_analytics.py` and `get_regulation_era` in `src/data/driver_circuit.py` exist as standalone modules; wiring era-specific regulations/scoring into `FeaturePipeline` and simulation is deferred to Stage 6.4 / Phase 7.)*
 - **Acceptance Criteria:**
   - Inference (`include_outcomes=False` / `compile_event_bundle`) succeeds without target `race_results` and returns zero outcome columns in `X`.
   - Mutating or deleting target-race outcomes, target-race laps, or future-round rows produces bitwise-identical `X` across `H1`, `H2`, and `H3`.

@@ -160,7 +160,7 @@ class WalkForwardBacktester:
         def get_event_features(s: int, r: int) -> pd.DataFrame:
             key = (s, r)
             if key not in event_features_cache:
-                df = self.pipeline.compile_features_for_event(s, r, horizon=self.horizon)
+                df = self.pipeline.compile_features_for_event(s, r, horizon=self.horizon, include_outcomes=True)
                 event_features_cache[key] = df
             return event_features_cache[key]
 

@@ -84,7 +84,7 @@ class FeatureAblationStudy:
             key = (s, r)
             if key not in event_features_cache:
                 event_features_cache[key] = self.pipeline.compile_features_for_event(
-                    s, r, horizon=self.horizon
+                    s, r, horizon=self.horizon, include_outcomes=True
                 )
             return event_features_cache[key]
 

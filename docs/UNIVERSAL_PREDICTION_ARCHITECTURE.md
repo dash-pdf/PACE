@@ -89,7 +89,7 @@ class PredictionCutoff:
 For any `(season, round_num)`:
 1. **Circuit Layout:** `resolve_circuit_layout(circuit_id, season)` selects the historically valid layout (`yas_marina:2009_2020` vs `2021_present`, `albert_park:1996_2021` vs `2022_present`, `catalunya:2007_2022` vs `2023_present`, `zandvoort:1990_2019` vs `2020_present`).
 2. **Constructor Identity:** `resolve_constructor_for_season(constructor_id, season)` preserves era-accurate team identity.
-3. **Regulations & Scoring:** `F1ScoringRules` resolves era points, Sprint points (`2021` vs `2022–2026`), and fastest-lap bonus rules (`1950–1959`, `2019–2024` vs `2025+`).
+3. **Regulations & Scoring *(Deferred for Pipeline/Simulation Integration)*:** `F1ScoringRules` (`src/data/championship_analytics.py`) and `get_regulation_era` (`src/data/driver_circuit.py`) implement historical scoring eras (1950–2026) and technical era classifications, but wiring them into `FeaturePipeline` and era-specific simulation tyre/rule presets is deferred to **Stage 6.4 / Phase 7**.
 
 ### 3.5 Event Data Coverage Classifier (`EventDataAvailability`)
 

@@ -141,7 +141,18 @@ def test_inference_without_target_race_results_and_xy_separation():
     assert bundle.metadata["participant_source"].iloc[0] == "TARGET_QUALIFYING"
     assert bundle.metadata["participant_coverage_status"].iloc[0] == "CONFIRMED"
 
-    # Also verify compile_features_for_event(..., include_outcomes=False)
+    # Also verify compile_features_for_event defaults to include_outcomes=False (safe inference default)
+    inf_default_df = pipe.compile_features_for_event(2024, 4, horizon="H3")
+    for col in OUTCOME_COLUMNS:
+        assert col not in inf_default_df.columns
+
+    # Explicit opt-in include_outcomes=True attaches outcomes when available
+    pipe_with_rr = FeaturePipeline(rr, q, laps, app, circ, historical_practice_laps=prac)
+    train_df = pipe_with_rr.compile_features_for_event(2024, 4, horizon="H3", include_outcomes=True)
+    for col in OUTCOME_COLUMNS:
+        assert col in train_df.columns
+
+    # Also verify H2 inference without outcomes
     inf_df = pipe.compile_features_for_event(2024, 4, horizon="H2", include_outcomes=False)
     for col in OUTCOME_COLUMNS:
         assert col not in inf_df.columns

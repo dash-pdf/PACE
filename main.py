@@ -1219,7 +1219,7 @@ def main() -> int:
         train_dfs = []
         groups = []
         for s, r in prior_events:
-            tr_df = pipeline.compile_features_for_event(s, r, horizon=args.horizon)
+            tr_df = pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True)
             if not tr_df.empty and len(tr_df) >= 10:
                 train_dfs.append(tr_df)
                 groups.append(len(tr_df))
@@ -1325,7 +1325,7 @@ def main() -> int:
             if (s < args.target_season) or (s == args.target_season and r < args.target_round)
         ]
 
-        train_dfs = [pipeline.compile_features_for_event(s, r, horizon=args.horizon) for s, r in prior_events[:15]]
+        train_dfs = [pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True) for s, r in prior_events[:15]]
         train_dfs = [df for df in train_dfs if not df.empty]
         full_train = pd.concat(train_dfs, ignore_index=True)
 
@@ -1415,7 +1415,7 @@ def main() -> int:
             if (s < args.target_season) or (s == args.target_season and r < args.target_round)
         ]
 
-        train_dfs = [pipeline.compile_features_for_event(s, r, horizon=args.horizon) for s, r in prior_events[:15]]
+        train_dfs = [pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True) for s, r in prior_events[:15]]
         train_dfs = [df for df in train_dfs if not df.empty]
         full_train = pd.concat(train_dfs, ignore_index=True)
 

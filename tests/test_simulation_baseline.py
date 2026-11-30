@@ -179,7 +179,7 @@ def test_baseline_race_simulator_run_on_2026_round_5():
     all_events = rr[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
     prior_events = [(int(s), int(r)) for s, r in all_events if (s < 2026) or (s == 2026 and r < 5)]
 
-    train_dfs = [pipeline.compile_features_for_event(s, r, horizon="H3") for s, r in prior_events[:10]]
+    train_dfs = [pipeline.compile_features_for_event(s, r, horizon="H3", include_outcomes=True) for s, r in prior_events[:10]]
     train_dfs = [df for df in train_dfs if not df.empty]
     full_train = pd.concat(train_dfs, ignore_index=True)
 
