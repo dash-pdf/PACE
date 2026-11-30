@@ -1068,7 +1068,7 @@ def main() -> int:
 
         five_src = tracker.audit_five_source_provenance()
         print("\nFive-Source Provenance Coverage Audit:")
-        print(f"  {'Provider':<10} | {'Datasets':<8} | {'Ingested':<10} | {'InlineProv':<10} | {'LedgerRecs':<10} | {'MissingLedger':<13}")
+        print(f"  {'Provider':<10} | {'Datasets':<8} | {'Ingested':<10} | {'InlineProv':<10} | {'LedgerRecs':<10} | {'InlineOnly':<13}")
         print("  " + "-" * 74)
         for prov, info in five_src.items():
             print(

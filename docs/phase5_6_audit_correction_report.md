@@ -139,9 +139,8 @@ All 20 canonical F1 circuits present in TUM are classified into **mutually exclu
 
 ## 9. Remaining Limitations
 
-1. Local Jolpica caches for 2024 `results`, `qualifying`, and `sprint` remain 30-record single-page snapshots until a live network refresh is executed (`python main.py --jolpica-ingest --seasons 2024 --force`).
-2. OpenF1 local cache contains only session 7953 (2023 Bahrain GP) and lacks `openf1_laps.parquet`, so cross-source race-lap timing agreement between FastF1 and OpenF1 remains unverified on cached data.
-3. Las Vegas Strip Circuit (`vegas`) remains absent from TUM Racetrack Database; no synthetic geometry is fabricated.
+1. OpenF1 local cache contains only session 7953 (2023 Bahrain GP) and lacks `openf1_laps.parquet`, so cross-source race-lap timing agreement between FastF1 and OpenF1 remains unverified on cached data.
+2. Las Vegas Strip Circuit (`vegas`) remains absent from TUM Racetrack Database; no synthetic geometry is fabricated.
 
 ---
 
@@ -154,3 +153,38 @@ All 20 canonical F1 circuits present in TUM are classified into **mutually exclu
 ./venv/bin/pytest tests/test_cross_source_integration.py -v
 ./venv/bin/pytest
 ```
+
+---
+
+## 11. Final Data Accounting Verification (Post-`21c7179`)
+
+### 11.1 Provenance Semantics (Hybrid Inline + Audit Ledger)
+
+PACE implements **Option C (Hybrid Provenance Architecture)**:
+1. **Inline Record-Level Provenance (100% Coverage — 236,008 / 236,008 rows):** Every persisted Parquet table across all five providers retains inline `source_api` and `retrieved_at` (or `source_commit` + `retrieved_at` for TUM summaries).
+2. **Lineage & Reconciliation Ledger (`data_lineage.parquet` — 5,636 entries post-refresh):** Tracks cross-source reconciliation decisions, winning authoritative sources, transformation pipelines, and key session/dataset audit records (e.g., 479 Jolpica 2024 race results, 519 driver standings, 240 constructor standings, 25 TUM tracks, 3,041 FastF1 laps/sessions, 612 Kaggle sprints, 720 OpenF1 session 7953 records).
+3. **Why Inline-Only Records Are Not Provenance Failures:** Legacy 1950–2022 Kaggle records, 27,797 high-frequency OpenF1 interval ticks, and 48,713 5m-spaced TUM coordinate points already carry immutable inline `source_api` + `retrieved_at` provenance on disk; duplicating 230k+ raw rows into `data_lineage.parquet` without cross-source reconciliation events would create redundant storage overhead without adding lineage information.
+
+### 11.2 Exact Kaggle Race-Results Record Accounting
+
+| Stage | Row Count | Delta | Exact Reason / Rule |
+| :--- | :---: | :---: | :--- |
+| **Raw `data/raw/kaggle/results.csv`** | **27,678** | — | Complete raw Kaggle CSV export (1950–2026). |
+| Quarantined (broken foreign keys) | 0 | $0$ | All `raceId`, `driverId`, `constructorId` resolved cleanly. |
+| Deduplicated on `(season, round, driver_id)` | 27,587 | $-91$ | 91 surplus rows dropped (`keep="first"`) from 176 duplicate `(raceId, driverId)` shared-drive / multi-car entries in 1950s–1960s races. |
+| FastF1 modern-era precedence overrides | — | $-560$ | `HistoricalDataReconciler` gives `fastf1.ergast` precedence on overlapping 2023–2026 rounds: 2023 R01–02 (40), 2024 R01–02 (40), 2025 R01–02 (40), 2026 R01–22 (440). |
+| **Filtered Scorecard (`source_api == 'kaggle.rohanrao'`)** | **27,027** | — | $27,587 - 560 = 27,027$ non-overlapped Kaggle rows (plus $560$ `fastf1.ergast` rows $= 27,587$ total in `historical_race_results.parquet`). |
+
+### 11.3 Jolpica 2024 Live Pagination Verification & Refresh
+
+Live API access to `https://api.jolpi.ca/ergast/f1` succeeded outside the sandbox, and all 2024 datasets were refreshed using `_paginate_races_endpoint(page_size=100)`:
+- **2024 Race Results:** **479 / 479 records** across 24 rounds (5 paginated requests).
+- **2024 Qualifying Results:** **479 / 479 records** across 24 rounds (5 paginated requests).
+- **2024 Sprint Results:** **120 / 120 records** across 6 Sprint weekends (2 paginated requests).
+- **Full-Season 2024 Reconciliation (`jolpica` vs `historical_race_results`):**
+  - **Coverage:** **479 / 479 = 100.00%** (`COMPLETE`).
+  - **Agreement:** **425 / 479 = 88.73%** exact matches, **0** conflicts in `points`, `is_classified`, or `is_dnf`, and **54 records** with 57 field-level differences:
+    - **46 `finish_position` (`MISSING_FROM_SOURCE`):** Kaggle sets `finish_position = NULL` (`\N`) for unclassified DNFs, whereas Jolpica supplies sequential classification positions (`17`–`20`).
+    - **11 `grid_position` (`CONFLICTING_VALUE`):** 10 pit-lane starts where Kaggle encodes `0` vs Jolpica's nominal grid slot (`19`/`20`), plus 1 Round 21 (São Paulo) grid slot shift (`hulkenberg`: Jolpica `18` vs Kaggle `17`).
+  - **Updated Quality Scorecard (`jolpica` `race_results`):** Records = `479`, Completeness = `100.0%`, Consistency = `100.0%`, Validity = `100.0%`, Reconciliation Coverage = `100.0%`.
+  - **Updated Quality Scorecard (`kaggle` `race_results`):** Records = `27,027`, Reconciliation Coverage = `439 / 27,027 = 1.62%` (the 439 non-FastF1 2024 rows in `historical_race_results.parquet`).

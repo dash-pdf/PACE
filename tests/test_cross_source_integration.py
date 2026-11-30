@@ -318,10 +318,10 @@ def test_cross_source_reconciliation_accounting(reconciler):
 
     assert "race_results" in report.domain_summaries
     s_rr = report.domain_summaries["race_results"]
-    # Verify exact Jolpica 30-record match
-    assert s_rr.overlap_count == 30
-    assert s_rr.identical_count == 30
-    assert s_rr.match_rate_pct == 100.0
+    # Verify full-season 2024 Jolpica reconciliation (479 records after pagination refresh)
+    assert s_rr.overlap_count == 479
+    assert s_rr.coverage_pct == 100.0
+    assert s_rr.identical_count == 425
 
     assert "driver_standings" in report.domain_summaries
     s_ds = report.domain_summaries["driver_standings"]
@@ -465,12 +465,30 @@ def test_tum_classification_count_consistency_and_catalunya(reconciler):
 
 def test_incomplete_source_coverage_vs_agreement(reconciler):
     """Verify coverage_pct and agreement_pct are separated and incomplete coverage is flagged."""
+    from src.data.cross_source_reconciler import DomainReconciliationSummary
+
+    partial = DomainReconciliationSummary(
+        domain="race_results",
+        source_a="jolpica",
+        source_b="kaggle",
+        total_a=30,
+        total_b=479,
+        overlap_count=30,
+        identical_count=30,
+        equivalent_converted_count=0,
+        b_only_count=449,
+        expected_records=479,
+        coverage_status="INCOMPLETE_COVERAGE",
+    )
+    assert partial.coverage_pct == pytest.approx(30 / 479 * 100.0, abs=0.05)
+    assert partial.agreement_pct == 100.0
+
+    # Refreshed full-season 2024 Jolpica race results achieves 100% coverage
     s_rr = reconciler.reconcile_race_results(season=2024)
     assert s_rr.expected_records == 479
-    assert s_rr.overlap_count == 30
-    assert s_rr.coverage_status == "INCOMPLETE_COVERAGE"
-    assert s_rr.coverage_pct == pytest.approx(30 / 479 * 100.0, abs=0.05)
-    assert s_rr.agreement_pct == 100.0
+    assert s_rr.overlap_count == 479
+    assert s_rr.coverage_status == "COMPLETE"
+    assert s_rr.coverage_pct == 100.0
 
     # FastF1 vs OpenF1 lap timing has no OpenF1 race laps cached on disk
     s_tim = reconciler.reconcile_lap_timing(session_key=7953, season=2023)
@@ -520,15 +538,15 @@ def test_quality_scorecard_denominators_and_honest_coverage(evaluator):
     scorecards = evaluator.execute_quality_evaluation()
     by_key = {(s.source_name, s.dataset_category): s for s in scorecards}
 
-    # Kaggle race_results excludes FastF1's 560 rows -> 27,027 rows
+    # Kaggle race_results excludes FastF1's 560 rows -> 27,027 rows (439 overlap with 2024 Jolpica)
     k_rr = by_key[("kaggle", "race_results")]
     assert k_rr.records_evaluated == 27027
-    assert k_rr.reconciliation_coverage_pct < 1.0  # Not fabricated 100%
+    assert k_rr.reconciliation_coverage_pct == pytest.approx(439 / 27027 * 100.0, abs=0.05)
 
-    # Jolpica race_results reflects 30/479 = 6.26% season coverage
+    # Jolpica race_results reflects full-season 479/479 = 100.0% season coverage after refresh
     j_rr = by_key[("jolpica", "race_results")]
-    assert j_rr.records_evaluated == 30
-    assert j_rr.reconciliation_coverage_pct == pytest.approx(30 / 479 * 100.0, abs=0.05)
+    assert j_rr.records_evaluated == 479
+    assert j_rr.reconciliation_coverage_pct == 100.0
 
     # FastF1 lap_timing & OpenF1 intervals honestly report 0% reconciliation coverage without comparator files
     assert by_key[("fastf1", "lap_timing")].reconciliation_coverage_pct == 0.0
