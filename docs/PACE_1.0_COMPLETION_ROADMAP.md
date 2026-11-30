@@ -1,19 +1,21 @@
 # PACE 1.0 — Project Completion Roadmap
 
 **Predictive Analytics for Competitive Evaluation (PACE)**  
-**Target Milestone:** Version 1.0 Production Release & Official 2026 Las Vegas Grand Prix Prediction  
-*Document Version: 1.0.0 | Date: November 2026 | Head Commit: [`d9abe65`](https://github.com/dash-pdf/PACE/commit/d9abe65)*  
+**Target Milestone:** Version 1.0 Production Release — Universal Race & Season Prediction Engine  
+*Document Version: 2.0.0 (Strategic Scope Revision) | Date: November 2026 | Verified Foundation Commit: [`f151866`](https://github.com/dash-pdf/PACE/commit/f151866)*  
 
 ---
 
 ## 1. Executive Summary & Strategic Objective
 
-The overarching objective of the PACE roadmap is to transition the current research and simulation repository into **PACE 1.0**: a complete, integrated, rigorously tested, and reproducible Formula 1 race prediction and simulation engineering system.
+The overarching objective of the PACE roadmap is to transition the repository into **PACE 1.0**: a complete, race-agnostic, season-agnostic, rigorously tested, and reproducible Formula 1 race prediction and simulation engineering system.
 
-PACE 1.0 is **not** a web application; no web servers, front-end dashboards, or extraneous UI infrastructure will be introduced. It is an engineering and analytical engine capable of analyzing Formula 1 performance, simulating Grand Prix events, and generating complete finishing-position probability distributions.
+PACE 1.0 is **not** a web application; no web servers, front-end dashboards, or extraneous UI infrastructure will be introduced.
 
-### Immediate Milestone Target:
-Generate and publish the **official PACE 1.0 pre-race prediction for the 2026 Las Vegas Grand Prix** (Season 2026 Round 21 at the Las Vegas Strip Circuit) across prediction horizons **H1 (Pre-Weekend)**, **H2 (Post-FP2)**, and **H3 (Post-Qualifying)** before the race start.
+### Core Architectural Requirement (Revised):
+PACE must be capable of predicting **any Formula 1 Grand Prix in any supported historical or current season, at any supported circuit, using only information genuinely available at the selected prediction cutoff** across horizons **H1 (Pre-Weekend)**, **H2 (Post-FP2)**, and **H3 (Post-Qualifying)**, with explicit Sprint-weekend session isolation, era-accurate `CanonicalCircuitLayout` versioning, and transparent `EventDataAvailability` diagnostics.
+
+*(Note: The 2026 Las Vegas and Qatar Grands Prix have already taken place. Existing Las Vegas calibration work is preserved as a circuit-specific calibration profile rather than the core system architecture.)*
 
 ---
 
@@ -77,34 +79,28 @@ flowchart TD
 
 ---
 
-## 3. Critical Path to the 2026 Las Vegas Grand Prix Prediction
+## 3. Critical Path to PACE 1.0 Universal Prediction
 
-To ensure that the 2026 Las Vegas Grand Prix prediction deadline is met with full scientific rigor, work is divided into **Critical Path (Mandatory for Las Vegas Prediction)** and **Post-Vegas / Parallel Enhancements**:
+Work is divided into **Completed Foundations (Phases 3, 4, 5)**, **Core Universal Prediction Pipeline (Critical Path)**, and **Optional Circuit-Specific & Championship Enhancements**:
 
 ```
-[CRITICAL PATH TIMELINE]
-Stage 5.1 (Canonical Registry & vegas Mismatch Fix)
+[COMPLETED FOUNDATIONS]
+Phases 3 & 4 (Modelling, Monte Carlo Simulation) + Phase 5 (Stages 5.1–5.6: Registry, Kaggle, Jolpica, OpenF1, TUM, Reconciliation)
     │
     ▼
-Stage 5.5 (TUM Racetrack Las Vegas Strip Geometry)
+Stage 6.1 (Universal Temporal Cutoff Engine, FeaturePipeline Leak Fixes, Era/Layout Resolution & EventDataAuditor)
     │
     ▼
-Stage 6.3 (Las Vegas Circuit Calibration: Low Grip, Long Straights, Cold Night Temps)
+Stage 6.2 (Chronological Walk-Forward Backtester Hardening across H1, H2, H3)
     │
     ▼
-Stage 8.1 (Production Reporting Engine in src/reporting/)
+Stage 6.3 (Generalized Production Reporting Engine in src/reporting/ & Universal CLI Interface)
     │
     ▼
-Stage 8.2 (H1, H2, H3 Snapshot Compiler Pipeline)
+[UNIVERSAL RACE & SEASON PREDICTION READY]
     │
     ▼
-Stage 8.3 (2026 Las Vegas Grand Prix Official Forecast Execution & Verification)
-    │
-    ▼
-[OFFICIAL LAS VEGAS PREDICTION DELIVERED]
-    │
-    ▼
-Stages 5.2, 5.3, 5.4, 6.1, 6.2, 7.1-7.3, 8.4 (Full Scope System Hardening & PACE 1.0 Freeze)
+Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Championship Forecaster), 8.4 (PACE 1.0 Release Freeze)
 ```
 
 ---
@@ -218,199 +214,86 @@ Stages 5.2, 5.3, 5.4, 6.1, 6.2, 7.1-7.3, 8.4 (Full Scope System Hardening & PACE
 
 ---
 
-### Phase 6: Advanced Performance Engineering & Telemetry Analysis
+### Phase 6: Universal Temporal Isolation, Backtesting & Optional Circuit Calibrations
 
-#### Stage 6.1: High-Resolution Telemetry Extraction
-- **Objective:** Extract and analyze high-resolution telemetry (speed traps, corner apex speeds, straight-line terminal velocity) using FastF1 and OpenF1.
-- **Existing Components to Reuse:** `src/data/fastf1_collector.py`, `src/features/cpi.py`.
-- **Required Modifications & New Components:**
-  - Create `src/analytics/telemetry.py`: Ingests FastF1 session laps and car data to compute:
-    - Speed trap rankings and top speed delta relative to field median.
-    - Low-speed corner apex minimum speeds (mechanical grip proxy).
-    - High-speed corner apex minimum speeds (aerodynamic downforce proxy).
-    - Braking deceleration profiles.
-- **Dependencies:** `fastf1`, `pandas`, `numpy`.
-- **Testing Requirements:** Apex speed extraction precision, missing telemetry channel handling.
-- **Acceptance Criteria:** Telemetry decomposition accurately distinguishes low-drag straight-line setups from high-downforce packages.
-- **Expected Deliverables:** `src/analytics/telemetry.py`, `tests/test_telemetry_analytics.py`.
-- **Criticality:** Medium (Agreed Scope G).
-- **Required for Las Vegas:** No.
+*(See [`docs/UNIVERSAL_PREDICTION_ARCHITECTURE.md`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/docs/UNIVERSAL_PREDICTION_ARCHITECTURE.md) for the complete architectural specification.)*
 
-#### Stage 6.2: Teammate Confounder Control Hardening
-- **Objective:** Harden clean-air stint extraction and teammate comparison filtering against traffic and strategic divergence.
-- **Existing Components to Reuse:** `src/features/dpi.py`, `src/features/pipeline.py`.
+#### Stage 6.1: Universal Temporal Cutoff Engine & FeaturePipeline Leak Fixes
+- **Objective:** Enable leak-free prediction for **any** season, round, and horizon (`H1`, `H2`, `H3`) using only information available at the selected prediction cutoff.
+- **Existing Components to Reuse:** `src/features/pipeline.py`, `src/data/canonical_registry.py`, `src/data/championship_analytics.py`.
 - **Required Modifications & New Components:**
-  - Refine `calculate_teammate_race_deltas()`:
-    - Strictly filter out laps affected by yellow flags, VSC/SC deltas, and in/out laps.
-    - Enforce clean air threshold ($> 1.8\text{s}$ gap to car ahead).
-    - Match tyre compound specifications and compound age ($\Delta\text{age} \le 2\text{ laps}$).
-- **Dependencies:** `src.features.dpi`.
-- **Testing Requirements:** Unit tests ensuring traffic-affected laps do not distort clean pace deltas.
-- **Acceptance Criteria:** Teammate pace deltas reflect pure car-driver potential with quantified standard errors.
-- **Expected Deliverables:** Hardened `src/features/dpi.py`, updated tests.
-- **Criticality:** Medium.
-- **Required for Las Vegas:** No.
+  - Create `src/features/cutoff.py`: Defines `PredictionCutoff` enforcing Event-Time Isolation and honest Availability-Time (`EVENT_TIME_ONLY` vs `AS_KNOWN_AT_THE_TIME`) reporting, plus Sprint-weekend session sequence isolation.
+  - Create `src/data/event_availability.py`: Classifies every requested `(season, round)` into `FULLY_SUPPORTED`, `SUPPORTED_MISSING_OPTIONAL`, `LIMITED_HISTORICAL_COVERAGE`, `UNSUPPORTED_EVENT`, or `INSUFFICIENT_DATA`.
+  - Harden `src/features/pipeline.py`:
+    - Discover participating entry lists without reading `race_results` (using `qualifying`, `practice_laps`, prior round grid, and `get_driver_substitutions`).
+    - Remove target outcome columns (`finish_position`, `is_classified`, `is_dnf`, `target_rank`) from `compile_features_for_event()`.
+    - Filter `self.laps` strictly to prior rounds before `calculate_pace_consistency_cv`.
+    - Wire `self.practice_laps` into `H2` (FP1/FP2) and `H3` (FP1–FP3).
+    - Resolve `CanonicalCircuitLayout`, `resolve_constructor_for_season`, and `F1ScoringRules` for the target season.
+- **Expected Deliverables:** `src/features/cutoff.py`, `src/data/event_availability.py`, hardened `src/features/pipeline.py`, temporal leakage unit tests.
+- **Criticality:** **CRITICAL** (Required for Universal Prediction).
 
-#### Stage 6.3: Las Vegas Strip Circuit Aero, Tyre Warm-Up & Low-Grip Calibration
-- **Objective:** Calibrate the simulation engine specifically for the unique physical conditions of the Las Vegas Grand Prix.
-- **Existing Components to Reuse:** `src/simulation/traffic.py`, `src/simulation/tyres.py`, `src/simulation/pace_model.py`.
+#### Stage 6.2: Chronological Walk-Forward Backtester Hardening (H1, H2, H3)
+- **Objective:** Upgrade `WalkForwardBacktester` to evaluate `H1`, `H2`, and `H3` separately across multiple seasons and circuits with strict post-prediction outcome attachment.
+- **Existing Components to Reuse:** `src/evaluation/backtest.py`, `src/evaluation/ablation.py`, `src/evaluation/explainability.py`.
 - **Required Modifications & New Components:**
-  - Update `CIRCUIT_DRS_PROFILES["vegas"]` in `src/simulation/traffic.py`:
-    - Reflect 2 primary DRS zones (including the 1.9 km Strip straight).
-    - Tune dirty air overtaking delta threshold ($0.45\text{s}$ on the Strip straight).
-  - Update `src/simulation/tyres.py` and `pace_model.py`:
-    - Incorporate Las Vegas low track temperature characteristics (night race ambient $10\text{--}14^\circ\text{C}$).
-    - Model cold-tyre graining and warm-up latency on out-laps ($+1.2\text{s}$ on Lap 1 of a stint).
-    - Low-grip surface scaling: reduced lateral cornering grip with high top-speed terminal velocity.
-- **Dependencies:** `src.simulation`.
-- **Testing Requirements:** Las Vegas full-distance simulation runs; verify realistic lap times ($~1:33.0\text{--}1:36.0$) and high DRS pass frequency.
-- **Acceptance Criteria:** Simulator executes Las Vegas 50-lap race producing plausible tyre degradation curves and tactical slipstream dynamics.
-- **Expected Deliverables:** Calibrated Las Vegas profile in `src/simulation/`, `tests/test_las_vegas_calibration.py`.
-- **Criticality:** **CRITICAL**.
-- **Required for Las Vegas:** **YES**.
+  - Attach actual race outcomes strictly *after* prediction generation.
+  - Support multi-season chronological evaluation with Sprint-weekend awareness and era-accurate circuit layouts.
+  - Add missing unit test coverage for `ablation.py` and `explainability.py` (`REQ-H5`).
+- **Expected Deliverables:** Hardened `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`.
+- **Criticality:** **CRITICAL** (Required for Universal Prediction).
+
+#### Stage 6.3: Generalized Production Reporting Engine & Universal CLI
+- **Objective:** Build a race-agnostic reporting engine (`src/reporting/generator.py`) and wire the universal `--predict-race` CLI in `main.py`.
+- **Existing Components to Reuse:** `src/simulation/monte_carlo.py`, `src/evaluation/explainability.py`, `main.py`.
+- **Required Modifications & New Components:**
+  - Create `src/reporting/generator.py`: Exports `reports/{season}/round_{round:02d}_{event_slug}_{horizon}_briefing.md` and `..._prediction.json` containing cutoff timestamp, `isolation_mode`, `layout_id`, `EventDataAvailability`, finishing probabilities, P05–P95 intervals, DNF decomposition, driver explanations, simulation count, and seed.
+  - Update `main.py`: Wire `--predict-race --target-season <Y> --target-round <R> [--event <name>] --horizon {H1,H2,H3} --monte-carlo <N> --seed <S> --export-report`.
+- **Expected Deliverables:** `src/reporting/generator.py`, updated `main.py`, `tests/test_reporting.py`.
+- **Criticality:** **CRITICAL** (Required for Universal Prediction).
+
+#### Stage 6.4: Optional Telemetry Extraction, Clean-Air Filtering & Circuit-Specific Profiles
+- **Objective:** Extract high-resolution telemetry (`src/analytics/telemetry.py`), refine clean-air teammate filtering in `src/features/dpi.py`, and maintain optional circuit-specific calibration profiles (preserving existing Las Vegas Strip calibration work alongside other distinct venues).
+- **Existing Components to Reuse:** `src/data/fastf1_collector.py`, `src/features/dpi.py`, `src/simulation/traffic.py`, `src/simulation/tyres.py`.
+- **Expected Deliverables:** `src/analytics/telemetry.py`, hardened `src/features/dpi.py`, optional circuit calibration profiles.
+- **Criticality:** Medium (Optional Enhancement).
 
 ---
 
 ### Phase 7: Championship Analytics & Scenario Modelling
 
-#### Stage 7.1: Driver & Constructor Championship Standings Engine
-- **Objective:** Implement a dedicated championship analytics engine computing current standings, points trajectories, and tiebreakers.
-- **Existing Components to Reuse:** `src/data/canonical.py`, `src/data/schemas.py`.
-- **Required Modifications & New Components:**
-  - Create `src/championship/standings.py`:
-    - Calculates driver and constructor championship standings from race, sprint, and fastest lap points.
-    - Implements official FIA countback tiebreaker rules (number of 1st places, 2nd places, etc.).
-- **Dependencies:** `pandas`, `numpy`.
-- **Testing Requirements:** Historical standings reconstruction (2023, 2024, 2025) verified against official FIA classifications.
-- **Acceptance Criteria:** 100% agreement with official FIA championship tables.
-- **Expected Deliverables:** `src/championship/standings.py`, `tests/test_championship_standings.py`.
+#### Stage 7.1: Driver & Constructor Championship Standings Engine [PARTIALLY IMPLEMENTED IN STAGE 5.3]
+- **Objective:** Extend `src/data/championship_analytics.py` (which already implements historical scoring rules 1950–2026 and mathematical elimination thresholds) with full FIA countback tiebreakers across any season.
+- **Expected Deliverables:** Hardened `src/data/championship_analytics.py` / `src/championship/standings.py`.
 - **Criticality:** High (Agreed Scope E).
-- **Required for Las Vegas:** No.
 
-#### Stage 7.2: What-If Championship Scenarios & Elimination Thresholds
-- **Objective:** Model championship clinching scenarios and mathematical elimination thresholds as the season nears completion.
-- **Existing Components to Reuse:** `src/championship/standings.py`.
-- **Required Modifications & New Components:**
-  - Create `src/championship/scenarios.py`:
-    - Computes maximum remaining points available for drivers and constructors.
-    - Evaluates mathematical title clinching conditions entering Las Vegas (Round 21).
-    - Simulates "what-if" finishing scenarios (e.g., "If Driver A finishes P2 and Driver B finishes P6...").
-- **Dependencies:** `src.championship.standings`.
-- **Testing Requirements:** Unit tests on known historical title clinches (e.g. Verstappen 2023 Qatar / 2024 Las Vegas).
-- **Acceptance Criteria:** Exact mathematical determination of title contenders and elimination statuses.
-- **Expected Deliverables:** `src/championship/scenarios.py`, `tests/test_championship_scenarios.py`.
-- **Criticality:** Medium.
-- **Required for Las Vegas:** No.
-
-#### Stage 7.3: Remaining-Race Points Projections & Monte Carlo Championship Forecaster
-- **Objective:** Simulate the remainder of the championship season to compute probabilistic title odds.
-- **Existing Components to Reuse:** `src/simulation/monte_carlo.py`, `src/championship/standings.py`.
-- **Required Modifications & New Components:**
-  - Create `src/championship/forecaster.py`:
-    - Simulates all remaining championship rounds (e.g., Rounds 21–24: Las Vegas, Qatar, Abu Dhabi) via Monte Carlo simulation.
-    - Calculates championship win probability for every active driver and constructor.
-- **Dependencies:** `src.simulation.monte_carlo`, `src.championship`.
-- **Testing Requirements:** Simulation convergence, probability conservation ($\sum P(\text{Title}) = 1.0$).
-- **Acceptance Criteria:** Joint probability distributions over season finishing ranks.
+#### Stage 7.2: What-If Championship Scenarios & Monte Carlo Title Forecaster
+- **Objective:** Simulate remaining championship rounds via `MonteCarloSimulationEngine` to compute probabilistic driver and constructor title odds from any mid-season cutoff.
 - **Expected Deliverables:** `src/championship/forecaster.py`, `tests/test_championship_forecaster.py`.
 - **Criticality:** Medium.
-- **Required for Las Vegas:** No.
 
 ---
 
-### Phase 8: Production Reporting, Explanations & 2026 Las Vegas Grand Prix Readiness
+### Phase 8: Multi-Season End-to-End Verification & PACE 1.0 Release Freeze
 
-#### Stage 8.1: Production Report Engine & Automated Exporters (`src/reporting`)
-- **Objective:** Build the official PACE prediction reporting engine to generate publication-grade Markdown briefs and structured JSON exports.
-- **Existing Components to Reuse:** `src/simulation/monte_carlo.py`, `src/evaluation/explainability.py`.
-- **Required Modifications & New Components:**
-  - Populate `src/reporting/generator.py`:
-    - Accepts `MonteCarloResult`, `FeaturePipeline`, and `PredictionExplainer`.
-    - Generates complete Grand Prix prediction briefs containing:
-      - Predicted finishing order (1..N).
-      - Expected finishing position and most likely finishing position (mode).
-      - Uncertainty intervals (P05, P10, P50, P90, P95, IQR).
-      - Primary event probabilities: Win, Podium, Top 5, Points.
-      - Attrition probabilities: Mechanical DNF, Incident DNF, Total DNF, Classified.
-      - Local additive performance factor explanations per driver.
-      - Grid-level mathematical consistency verification badge.
-    - Exports structured, schema-validated JSON (`reports/las_vegas_2026_prediction.json`).
-    - Exports clean GitHub-flavored Markdown (`reports/las_vegas_2026_briefing.md`).
-- **Dependencies:** `src.simulation`, `src.evaluation`.
-- **Testing Requirements:** JSON schema validation, Markdown formatting tests, automated export execution.
-- **Acceptance Criteria:** Seamless, one-command report generation producing valid, comprehensive briefing documents.
-- **Expected Deliverables:** `src/reporting/generator.py`, `tests/test_reporting.py`.
-- **Criticality:** **CRITICAL**.
-- **Required for Las Vegas:** **YES**.
-
-#### Stage 8.2: Horizon-Specific Pre-Race Snapshot Pipeline (H1, H2, H3)
-- **Objective:** Configure and verify automated execution of predictions across all three standard pre-race decision snapshots.
-- **Existing Components to Reuse:** `src/features/pipeline.py`, `src/reporting/generator.py`, `main.py`.
-- **Required Modifications & New Components:**
-  - Enhance `main.py` CLI:
-    - Add `--horizon {H1,H2,H3}` automated execution routines.
-    - `--export-report`: Generates both Markdown briefing and JSON data files automatically.
-    - Wire `main.py --predict-race --target-season 2026 --target-round 21 --monte-carlo --horizon H3 --export-report`.
-- **Dependencies:** `main.py`, `src.reporting`.
-- **Testing Requirements:** End-to-end execution of H1, H2, and H3 snapshots on synthetic test data.
-- **Acceptance Criteria:** All three horizons execute cleanly with strictly isolated feature inputs and no data leakage.
-- **Expected Deliverables:** Enhanced `main.py`, CLI documentation.
-- **Criticality:** **CRITICAL**.
-- **Required for Las Vegas:** **YES**.
-
-#### Stage 8.3: 2026 Las Vegas Grand Prix End-to-End Prediction Verification & Dry Run
-- **Objective:** Execute a complete end-to-end rehearsal and generate the official pre-race prediction package for the 2026 Las Vegas Grand Prix.
-- **Existing Components to Reuse:** All completed components.
-- **Required Modifications & New Components:**
-  - Compile feature inputs for 2026 Round 21 at `vegas`.
-  - Execute $N = 1,000$ Monte Carlo simulations.
-  - Generate and review official pre-race artifacts:
-    - `reports/2026_round21_las_vegas_briefing.md`
-    - `reports/2026_round21_las_vegas_prediction.json`
-  - Audit output for mathematical consistency, realistic tyre degradation, and Las Vegas incident frequencies.
-- **Dependencies:** All previous critical-path stages.
-- **Testing Requirements:** Verification of non-empty outputs, valid probabilities in $[0, 1]$, doubly stochastic matrix.
-- **Acceptance Criteria:** Official Las Vegas Grand Prix prediction package generated, audited, and ready for publication before race start.
-- **Expected Deliverables:** `reports/2026_round21_las_vegas_briefing.md`, `reports/2026_round21_las_vegas_prediction.json`.
-- **Criticality:** **CRITICAL**.
-- **Required for Las Vegas:** **YES**.
-
-#### Stage 8.4: System Hardening, Regression Testing & PACE 1.0 Release Freeze
-- **Objective:** Complete non-critical path integrations (Kaggle archive, Jolpica standings, OpenF1 telemetry), run full test suite, freeze dependencies, and tag the PACE 1.0 release.
-- **Existing Components to Reuse:** Full repository.
-- **Required Modifications & New Components:**
-  - Execute full test suite across all modules (target: $100\%$ pass rate across 90+ tests).
-  - Add missing unit tests for `ablation.py` and `explainability.py`.
-  - Validate documentation alignment with code.
-  - Tag git release `v1.0.0`.
-- **Dependencies:** All roadmap stages.
-- **Testing Requirements:** Full pytest suite with zero warnings, smoke test of all CLI commands.
-- **Acceptance Criteria:** 100% test pass rate, clean repository state, complete user guide.
-- **Expected Deliverables:** Git tag `v1.0.0`, finalized documentation.
-- **Criticality:** High (PACE 1.0 Complete Scope).
-- **Required for Las Vegas:** Post-Vegas completion allowed.
+#### Stage 8.1: Multi-Season Universal Prediction Verification & Release Freeze
+- **Objective:** Execute end-to-end prediction dry runs across diverse historical/modern seasons, circuits, and Sprint weekends (e.g., 2024 Silverstone, 2023 Bahrain, 2020 Styria, 2024 São Paulo Sprint), run the complete regression test suite, freeze dependencies, and tag `v1.0.0`.
+- **Expected Deliverables:** Verified multi-season report artifacts, Git tag `v1.0.0`, finalized documentation.
+- **Criticality:** **CRITICAL** (PACE 1.0 Release Acceptance).
 
 ---
 
 ## 5. Stage Priority & Dependency Matrix
 
-| Stage ID | Stage Title | Dependencies | Critical Path for Las Vegas | Estimated Effort | Target Output |
-| :---: | :--- | :---: | :---: | :---: | :--- |
-| **5.1** | Canonical Entity Registry & Identifier Fix | None | **YES (Prerequisite)** | 0.5 Day | `src/data/canonical.py`, `pit_model.py` fix |
-| **5.5** | TUM Racetrack Database Las Vegas Geometry | 5.1 | **YES (Prerequisite)** | 1.0 Day | `src/circuits/geometry.py`, track profiles |
-| **6.3** | Las Vegas Circuit Aero & Tyre Warm-Up Tuning | 5.5 | **YES (Prerequisite)** | 1.0 Day | Calibrated Las Vegas simulation profile |
-| **8.1** | Production Report Engine (`src/reporting/`) | 6.3 | **YES (Prerequisite)** | 1.0 Day | `src/reporting/generator.py` |
-| **8.2** | H1, H2, H3 Snapshot Pipeline Configuration | 8.1 | **YES (Prerequisite)** | 0.5 Day | Enhanced `main.py` CLI |
-| **8.3** | **2026 Las Vegas Grand Prix Prediction Dry Run** | 8.2 | **YES (FINAL GOAL)** | 0.5 Day | Official Las Vegas Prediction Briefing |
-| **5.2** | Kaggle Historical Dataset Archive Ingestion | 5.1 | No (Parallel) | 1.5 Days | `src/data/kaggle_importer.py` |
-| **5.3** | Jolpica API Client Integration | 5.1 | No (Parallel) | 1.0 Day | `src/data/jolpica_client.py` |
-| **5.4** | OpenF1 Live Session Timing Client | 5.1 | No (Parallel) | 1.0 Day | `src/data/openf1_client.py` |
-| **6.1** | High-Resolution Telemetry Extraction | 5.4, 5.5 | No (Parallel) | 1.0 Day | `src/analytics/telemetry.py` |
-| **6.2** | Teammate Confounder Control Hardening | None | No (Parallel) | 0.5 Day | Hardened `src/features/dpi.py` |
-| **7.1** | Driver & Constructor Championship Standings | 5.3 | No (Parallel) | 1.0 Day | `src/championship/standings.py` |
-| **7.2** | What-If Championship Scenarios & Elimination | 7.1 | No (Parallel) | 1.0 Day | `src/championship/scenarios.py` |
-| **7.3** | Remaining-Race Monte Carlo Forecaster | 7.2 | No (Parallel) | 1.0 Day | `src/championship/forecaster.py` |
-| **8.4** | System Hardening & PACE 1.0 Release Freeze | All | No (Final Freeze) | 1.0 Day | Git Tag `v1.0.0` |
+| Stage ID | Stage Title | Status / Priority | Critical for Universal PACE 1.0 | Target Output |
+| :---: | :--- | :---: | :---: | :--- |
+| **5.1–5.6** | Phase 5 Multi-Source Data & Reconciliation Foundation | **COMPLETE** | **YES (Foundation)** | `src/data/`, 172 passing tests |
+| **6.1** | Universal Temporal Cutoff, Leak Fixes & Coverage Auditor | **NEXT (Critical)** | **YES** | `src/features/cutoff.py`, `pipeline.py`, `event_availability.py` |
+| **6.2** | Walk-Forward Backtester Hardening (H1/H2/H3) & `REQ-H5` Tests | **Critical** | **YES** | `src/evaluation/backtest.py`, `tests/test_ablation.py`, `test_explainability.py` |
+| **6.3** | Generalized Production Reporting & Universal CLI | **Critical** | **YES** | `src/reporting/generator.py`, `main.py` |
+| **6.4** | Optional Telemetry, Clean-Air DPI & Circuit Profiles (incl. Vegas) | Optional | No | `src/analytics/telemetry.py`, circuit profiles |
+| **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | Parallel / Medium | No | `src/championship/` |
+| **8.1** | Multi-Season E2E Verification & PACE 1.0 Release Freeze (`v1.0.0`) | **Final Gate** | **YES** | Multi-season verified predictions, `v1.0.0` |
 
 ---
 

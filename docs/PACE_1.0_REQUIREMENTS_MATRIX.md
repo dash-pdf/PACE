@@ -1,8 +1,8 @@
 # PACE 1.0 — Traceability & Requirements Verification Matrix
 
 **Predictive Analytics for Competitive Evaluation (PACE)**  
-**Target Milestone:** Version 1.0 Production Release & Official 2026 Las Vegas Grand Prix Prediction  
-*Document Version: 1.0.0 | Date: November 2026 | Head Commit: [`d9abe65`](https://github.com/dash-pdf/PACE/commit/d9abe65)*  
+**Target Milestone:** Version 1.0 Production Release — Universal Race & Season Prediction  
+*Document Version: 2.0.0 (Strategic Scope Revision) | Date: November 2026 | Verified Foundation Commit: [`f151866`](https://github.com/dash-pdf/PACE/commit/f151866)*  
 
 ---
 
@@ -72,27 +72,16 @@ Status Definitions:
 | **REQ-H4** | **H. Validation & Evaluation** | **Statistical Significance Testing:** Paired Wilcoxon signed-rank tests comparing PACE against baselines. | **COMPLETE** | [`src/evaluation/metrics.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/metrics.py), `backtest.py` | None. | Backtest test execution. | Formally verifies $p$-values against Grid Order ($p=0.0137$) and LMM ($p=0.0273$). | **YES** |
 | **REQ-H5** | **H. Validation & Evaluation** | **Ablation & Explainability Test Coverage:** Unit test coverage for `ablation.py` and `explainability.py`. | **NEEDS VALIDATION** | Code exists; test files absent. | Add `tests/test_ablation.py` and `tests/test_explainability.py`. | `pytest` test suite execution. | 100% test coverage for ablation evaluation and local additive attribution explainer. | **YES** |
 | **REQ-I1** | **I. Prediction & Reporting** | **Comprehensive Prediction Outputs:** Finishing probabilities, expected position, mode, intervals, DNF breakdown. | **COMPLETE** | [`src/simulation/monte_carlo.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/monte_carlo.py) | None. | `tests/test_simulation_stage6.py` | Exports table with $P(\text{Win})$, $P(\text{Podium})$, $P(\text{Top 5})$, $P(\text{Points})$, P05, P95, DNF. | **YES** |
-| **REQ-I2** | **I. Prediction & Reporting** | **Automated Reporting Generator:** Publication-ready Markdown briefing and structured JSON export engine. | **NOT IMPLEMENTED** | `src/reporting/__init__.py` (0 bytes). | Create `src/reporting/generator.py` accepting `MonteCarloResult`. | JSON schema validation; report formatting test. | Automated generation of `reports/{event}_briefing.md` and `{event}_prediction.json`. | **YES** |
+| **REQ-I2** | **I. Prediction & Reporting** | **Automated Reporting Generator:** Race-agnostic Markdown briefing and structured JSON export engine. | **NOT IMPLEMENTED** | `src/reporting/__init__.py` (0 bytes). | Create `src/reporting/generator.py` accepting `MonteCarloResult` + `PredictionCutoff`. | JSON schema validation; report formatting test. | Automated generation of `reports/{season}/round_{round}_{slug}_{horizon}_briefing.md` and `..._prediction.json`. | **YES** |
 | **REQ-I3** | **I. Prediction & Reporting** | **Performance Factor Explanations:** Local additive narrative attributions explaining driver predictions. | **COMPLETE** | [`src/evaluation/explainability.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/explainability.py) | Integrate into `src/reporting/generator.py`. | Unit test in `tests/test_explainability.py`. | Driver predictions annotated with top positive and negative contributing performance factors. | **YES** |
-| **REQ-I4** | **I. Prediction & Reporting** | **2026 Las Vegas Grand Prix Official Forecast:** End-to-end rehearsal and official prediction delivery. | **NEEDS VALIDATION** | Engine ready; needs Vegas profile and automated reporting. | Complete Critical Path stages (5.1, 5.5, 6.3, 8.1, 8.2, 8.3). | Dry-run verification on 2026 Round 21. | Official Las Vegas prediction package delivered prior to race start. | **YES** |
+| **REQ-I4** | **I. Prediction & Reporting** | **Universal Race & Season Prediction:** Cutoff-isolated (`H1`/`H2`/`H3`, Sprint-aware) prediction for any supported season/round/event. | **NOT IMPLEMENTED** | `FeaturePipeline` currently leaks `laps` and requires `race_results`. | Implement `PredictionCutoff`, `EventDataAuditor`, and `FeaturePipeline` leak fixes (Stage 6.1–6.3). | Multi-season chronological backtests & CLI E2E tests. | Predicts any supported GP using only cutoff-eligible data; flags unsupported/limited events explicitly. | **YES** |
 
 ---
 
 ## 3. Scope Summary Metrics
 
-- **Total Requirements Tracked:** 36
-- **COMPLETE:** **22** (61.1%)
-- **PARTIALLY COMPLETE:** **4** (11.1%)
-- **NEEDS VALIDATION:** **3** (8.3%)
-- **NOT IMPLEMENTED:** **7** (19.4%)
-- **BLOCKED:** **0** (0.0%)
-
-### Las Vegas Milestone Prerequisite Requirements:
-- **Total Las Vegas Prerequisites:** **24**
-- **Complete / Verified Today:** **19** (79.2%)
-- **Immediate Work Required for Las Vegas:** **5** (20.8%):
-  1. `REQ-D1`: TUM Racetrack Database track geometry parser (`src/circuits/geometry.py`).
-  2. `REQ-D2` / `REQ-D3`: Las Vegas Strip Circuit dedicated low-grip / cold-temperature profile (`vegas`).
-  3. `REQ-H5`: Automated test coverage for ablation and explainability.
-  4. `REQ-I2`: Production Reporting Engine (`src/reporting/generator.py`).
-  5. `REQ-I4`: Official 2026 Las Vegas Grand Prix prediction package execution.
+- **Remaining Critical-Path Work for Universal PACE 1.0:**
+  1. **Stage 6.1:** `PredictionCutoff` (Event-Time + Availability-Time isolation), `EventDataAuditor`, `FeaturePipeline` leak fixes (`laps`, `race_results` entry-list decoupling, `H2` practice laps, `CanonicalCircuitLayout` & era regulations).
+  2. **Stage 6.2:** `WalkForwardBacktester` H1/H2/H3 hardening + `REQ-H5` (`tests/test_ablation.py`, `tests/test_explainability.py`).
+  3. **Stage 6.3:** Generalized `src/reporting/generator.py` & universal `--predict-race --event --monte-carlo --seed --export-report` CLI.
+  4. *(Optional / Preserved)* **Stage 6.4:** Telemetry extraction (`src/analytics/telemetry.py`), clean-air DPI, and circuit-specific profiles (preserving `vegas` calibration).
