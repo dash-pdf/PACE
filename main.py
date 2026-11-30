@@ -18,6 +18,256 @@ logging.basicConfig(
 logger = logging.getLogger("PACE")
 
 
+def _resolve_target_round_from_event(
+    season: int,
+    target_round: int,
+    event_query: str | None,
+    race_results: pd.DataFrame,
+) -> tuple[int, str | None]:
+    """Resolve round_num and event_name from --event query if provided."""
+    if not event_query or not event_query.strip():
+        return int(target_round), None
+
+    query = event_query.strip().lower()
+    season_rr = race_results[race_results["season"] == int(season)]
+    if not season_rr.empty:
+        for col in ("event_name", "race_name", "circuit_id"):
+            if col not in season_rr.columns:
+                continue
+            matches = season_rr[
+                season_rr[col].astype(str).str.lower().str.contains(query, na=False, regex=False)
+            ]
+            if not matches.empty:
+                resolved_round = int(matches["round"].iloc[0])
+                name_val = matches["event_name"].iloc[0] if "event_name" in matches.columns else event_query.strip()
+                return resolved_round, str(name_val)
+
+    from src.data.canonical_registry import get_canonical_registry
+    registry = get_canonical_registry()
+    ev_res = registry.resolve_event(season=season, round_num=None, event_name=event_query, strict=False)
+    if ev_res.is_resolved and ev_res.metadata and ev_res.metadata.get("round") is not None:
+        return int(ev_res.metadata["round"]), str(ev_res.metadata.get("event_name") or event_query.strip())
+
+    raise ValueError(f"Could not resolve event '{event_query}' for season {season}.")
+
+
+def _run_universal_prediction(args: argparse.Namespace) -> int:
+    """Execute outcome-free race prediction, Monte Carlo simulation, and report export."""
+    from src.features.pipeline import FeaturePipeline
+    from src.models.ranker import XGBoostLambdaMARTRanker
+    from src.models.dnf import CalibratedDNFModel, CompleteOutcomeSpaceEngine
+    from src.evaluation.explainability import PredictionExplainer
+    from src.simulation.monte_carlo import MonteCarloSimulationEngine
+    from src.simulation.realism import SimulationRealismAuditor
+    from src.reporting.generator import PredictionReportGenerator
+
+    rr = pd.read_parquet("data/historical/historical_race_results.parquet")
+    q = pd.read_parquet("data/historical/historical_qualifying.parquet")
+    laps = pd.read_parquet("data/historical/historical_laps.parquet")
+    app = pd.read_parquet("data/historical/driver_circuit/driver_circuit_appearances.parquet")
+    circ = pd.read_parquet("data/historical/driver_circuit/circuit_characteristics.parquet")
+
+    try:
+        target_round, resolved_event_name = _resolve_target_round_from_event(
+            args.target_season, args.target_round, args.event, rr
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+
+    n_sims = (
+        args.monte_carlo
+        if (args.monte_carlo is not None and args.monte_carlo > 0)
+        else args.simulations
+    )
+    use_monte_carlo = (args.monte_carlo is not None) or args.export_report
+
+    print(
+        f"\nGenerating PACE prediction for Season {args.target_season} Round {target_round} "
+        f"(Horizon: {args.horizon}, Seed: {args.seed})..."
+    )
+
+    pipeline = FeaturePipeline(rr, q, laps, app, circ)
+    bundle = pipeline.compile_event_bundle(
+        season=args.target_season,
+        round_num=target_round,
+        horizon=args.horizon,
+    )
+
+    if bundle.X.empty:
+        print(
+            f"Error: No eligible prediction features available for Season {args.target_season} "
+            f"Round {target_round} ({bundle.availability.status.value}: {bundle.availability.notes})."
+        )
+        return 1
+
+    # Assemble strictly outcome-free inference frame
+    event_df = bundle.X.copy()
+    for col in ("driver_id", "constructor_id", "circuit_id", "layout_id"):
+        if col in bundle.metadata.columns and col not in event_df.columns:
+            event_df[col] = bundle.metadata[col].values
+
+    feature_cols = [c for c in bundle.X.columns if c in event_df.columns]
+
+    all_events = rr[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
+    prior_events = [
+        (int(s), int(r)) for s, r in all_events
+        if (s < args.target_season) or (s == args.target_season and r < target_round)
+    ]
+
+    train_dfs = []
+    groups = []
+    for s, r in prior_events:
+        tr_df = pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True)
+        if not tr_df.empty and len(tr_df) >= 10:
+            train_dfs.append(tr_df)
+            groups.append(len(tr_df))
+
+    if not train_dfs:
+        print("Error: Insufficient historical training data prior to target event.")
+        return 1
+
+    full_train = pd.concat(train_dfs, ignore_index=True)
+    X_train = full_train[feature_cols].fillna(0.0)
+    y_train = full_train["target_rank"].values
+
+    ranker = XGBoostLambdaMARTRanker(
+        n_estimators=80, max_depth=3, learning_rate=0.08, random_state=args.seed
+    )
+    ranker.fit(X_train, y_train, groups=groups)
+
+    X_event = event_df[feature_cols].fillna(0.0)
+    predicted_ranks = ranker.predict(X_event)
+    utilities = ranker.predict_utilities(X_event)
+    event_df["predicted_utility"] = utilities
+    event_df["predicted_rank"] = predicted_ranks
+
+    print(
+        f"Cutoff: {bundle.cutoff.cutoff_timestamp_utc or 'N/A'} | "
+        f"Isolation: {bundle.cutoff.isolation_mode.value} | "
+        f"Coverage: {bundle.availability.status.value}"
+    )
+
+    explainer = PredictionExplainer(feature_cols)
+
+    if use_monte_carlo:
+        circuit_id = str(event_df["circuit_id"].iloc[0]) if "circuit_id" in event_df.columns else bundle.availability.circuit_id
+        circuit_length = float(event_df["circuit_length_km"].iloc[0]) if "circuit_length_km" in event_df.columns else 5.278
+        tyre_stress = float(event_df["tyre_stress_level"].iloc[0]) if "tyre_stress_level" in event_df.columns else 3.0
+        base_lap_time = 82.0 if circuit_id == "albert_park" else 88.0
+
+        mc_engine = MonteCarloSimulationEngine(utility_scaling_factor=0.05, n_jobs=-1)
+        mc_result = mc_engine.run_simulations(
+            event_features=event_df,
+            n_simulations=n_sims,
+            total_laps=args.laps,
+            circuit_id=circuit_id,
+            circuit_length_km=circuit_length,
+            base_lap_time=base_lap_time,
+            tyre_stress_level=tyre_stress,
+            random_seed=args.seed,
+        )
+
+        df_mc = mc_result.to_dataframe()
+        print("\n" + "=" * 135)
+        print(
+            f"PACE MONTE CARLO PREDICTIONS — SEASON {args.target_season} ROUND {target_round} "
+            f"({circuit_id.replace('_', ' ').upper()}, {args.horizon}, {n_sims} RUNS, SEED={args.seed})"
+        )
+        print("=" * 135)
+        disp_cols = [
+            "predicted_rank", "driver_id", "constructor_id", "grid_position",
+            "expected_position", "most_likely_position", "p05", "p95",
+            "p_win", "p_podium", "p_top5", "p_points", "p_dnf_mech", "p_dnf_inc", "p_dnf_total", "mcse_win",
+        ]
+        print(df_mc[disp_cols].to_string(index=False))
+
+        math_check = mc_result.verify_mathematical_consistency()
+        audit = SimulationRealismAuditor.audit_event_frequencies(mc_result)
+        print(f"\nMathematical Consistency Valid: {math_check['is_valid']} | Realism Plausible: {audit['all_frequencies_plausible']}")
+
+        explanations = []
+        feat_indexed = event_df.set_index("driver_id")
+        for _, row in df_mc.iterrows():
+            d_id = str(row["driver_id"])
+            d_feats = feat_indexed.loc[d_id]
+            if isinstance(d_feats, pd.DataFrame):
+                d_feats = d_feats.iloc[0]
+            explanations.append(
+                explainer.explain_driver_prediction(
+                    driver_id=d_id,
+                    driver_features=d_feats,
+                    predicted_rank=int(row["predicted_rank"]),
+                    grid_position=float(row["grid_position"]),
+                    model_name="XGBoost_LambdaMART+MonteCarlo",
+                )
+            )
+
+        if args.export_report:
+            reporter = PredictionReportGenerator(output_dir=Path(args.report_dir))
+            exported = reporter.export(
+                mc_result=mc_result,
+                cutoff=bundle.cutoff,
+                availability=bundle.availability,
+                event_name=resolved_event_name,
+                random_seed=args.seed,
+                event_features=event_df,
+                explanations=explanations,
+                realism_audit=audit,
+                math_check=math_check,
+                model_name="XGBoost_LambdaMART+MonteCarlo",
+            )
+            print(f"\nExported Markdown briefing: {exported['markdown_path']}")
+            print(f"Exported JSON prediction:  {exported['json_path']}")
+
+        return 0
+
+    # Point + analytical outcome space mode (--predict-race without --monte-carlo / --export-report)
+    dnf_model = CalibratedDNFModel().fit(full_train)
+    p_dnf = dnf_model.predict_p_dnf(event_df)
+    reliabilities = event_df["cpi_reliability"].values
+    outcomes = CompleteOutcomeSpaceEngine.compute_complete_distribution(
+        utilities, p_dnf, reliabilities, n_draws=10000
+    )
+
+    event_df = event_df.assign(
+        p_dnf=p_dnf,
+        expected_pos=[o["expected_position"] for o in outcomes],
+        expected_classified=[o["expected_classified_position"] for o in outcomes],
+        rank_p05=[o["rank_p05"] for o in outcomes],
+        rank_p95=[o["rank_p95"] for o in outcomes],
+        p_win=[o["p_win"] for o in outcomes],
+        p_podium=[o["p_podium"] for o in outcomes],
+    )
+
+    sorted_df = event_df.sort_values("predicted_rank")
+    print("\n" + "=" * 120)
+    print(f"PACE RACE PREDICTION (OUTCOME-FREE): SEASON {args.target_season} ROUND {target_round} ({args.horizon})")
+    print("=" * 120)
+    display_cols = [
+        "predicted_rank", "driver_id", "constructor_id", "grid_position",
+        "rank_p05", "rank_p95", "expected_classified", "expected_pos",
+        "p_win", "p_podium", "p_dnf",
+    ]
+    print(sorted_df[display_cols].to_string(index=False))
+
+    print("\n" + "=" * 105)
+    print("DRIVER PREDICTION ATTRIBUTIONS (SHAP-STYLE LOCAL ADDITIVE DECOMPOSITION):")
+    print("=" * 105)
+    for _, row in sorted_df.head(5).iterrows():
+        exp = explainer.explain_driver_prediction(
+            driver_id=row["driver_id"],
+            driver_features=row,
+            predicted_rank=int(row["predicted_rank"]),
+            grid_position=float(row["grid_position"]),
+            model_name="XGBoost_LambdaMART",
+        )
+        print(f"\n[P{exp['predicted_rank']}] {exp['driver_id'].upper()} ({row['constructor_id']}):")
+        for factor in exp["attributions"]:
+            print(f"  * {factor['factor']}: {factor['narrative']}")
+    return 0
+
+
 def main() -> int:
     """Entry point for the PACE command-line interface."""
     import pandas as pd
@@ -68,14 +318,23 @@ def main() -> int:
     )
     parser.add_argument(
         "--monte-carlo",
-        action="store_true",
-        help="Execute Phase 4 Stage 6 Monte Carlo simulation with probabilistic calibration",
+        nargs="?",
+        const=-1,
+        default=None,
+        type=int,
+        help="Execute Monte Carlo simulation; optionally pass number of simulations (e.g. --monte-carlo 500)",
     )
     parser.add_argument(
         "--simulations",
         type=int,
         default=500,
         help="Number of Monte Carlo simulations to execute (default: 500)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Reproducible random seed for ranking and Monte Carlo simulation (default: 42)",
     )
     parser.add_argument(
         "--laps",
@@ -101,6 +360,23 @@ def main() -> int:
         type=int,
         default=5,
         help="Championship round number for prediction/inspection (default: 5)",
+    )
+    parser.add_argument(
+        "--event",
+        type=str,
+        default=None,
+        help="Optional Grand Prix event name or circuit slug to resolve target round (e.g. 'Silverstone' or 'las_vegas')",
+    )
+    parser.add_argument(
+        "--export-report",
+        action="store_true",
+        help="Export structured JSON and Markdown briefing report to --report-dir",
+    )
+    parser.add_argument(
+        "--report-dir",
+        type=str,
+        default="reports",
+        help="Output directory for exported prediction reports (default: reports)",
     )
     parser.add_argument(
         "--seasons",
@@ -234,12 +510,6 @@ def main() -> int:
         type=int,
         default=2024,
         help="Target season for integration and reconciliation analysis (default: 2024)",
-    )
-    parser.add_argument(
-        "--event",
-        type=str,
-        default=None,
-        help="Specific event name, round number, or canonical event ID for cross-source inspection",
     )
     parser.add_argument(
         "--integration-status",
@@ -1174,119 +1444,8 @@ def main() -> int:
         print(f"\nAblation results persisted to: {out_path}")
         return 0
 
-    if args.predict_race:
-        import numpy as np
-        import pandas as pd
-        from src.features.pipeline import FeaturePipeline
-        from src.models.ranker import XGBoostLambdaMARTRanker
-        from src.models.dnf import CalibratedDNFModel, CompleteOutcomeSpaceEngine
-        from src.evaluation.explainability import PredictionExplainer
-
-        print(f"\nGenerating predictions for Season {args.target_season} Round {args.target_round} (Horizon: {args.horizon})...")
-        rr = pd.read_parquet("data/historical/historical_race_results.parquet")
-        q = pd.read_parquet("data/historical/historical_qualifying.parquet")
-        laps = pd.read_parquet("data/historical/historical_laps.parquet")
-        app = pd.read_parquet("data/historical/driver_circuit/driver_circuit_appearances.parquet")
-        circ = pd.read_parquet("data/historical/driver_circuit/circuit_characteristics.parquet")
-
-        pipeline = FeaturePipeline(rr, q, laps, app, circ)
-        event_df = pipeline.compile_features_for_event(
-            season=args.target_season,
-            round_num=args.target_round,
-            horizon=args.horizon,
-        )
-
-        if event_df.empty:
-            print(f"Error: No data available for Season {args.target_season} Round {args.target_round}")
-            return 1
-
-        feature_cols = [
-            "dpi_rating", "dpi_uncertainty", "dpi_volatility", "driver_starts",
-            "rookie_learning_factor", "driver_consistency_cv", "cpi_pole_gap_pct",
-            "cpi_reliability", "cpi_development_trend", "circuit_affinity_mean",
-            "circuit_affinity_se", "circuit_length_km", "overtaking_difficulty",
-            "tyre_stress_level", "downforce_level", "altitude_m", "fuel_sensitivity",
-            "grid_position", "grid_x_overtaking", "deg_x_stress", "speed_x_length",
-        ]
-
-        # Prior training data
-        all_events = rr[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
-        prior_events = [
-            (int(s), int(r)) for s, r in all_events
-            if (s < args.target_season) or (s == args.target_season and r < args.target_round)
-        ]
-
-        train_dfs = []
-        groups = []
-        for s, r in prior_events:
-            tr_df = pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True)
-            if not tr_df.empty and len(tr_df) >= 10:
-                train_dfs.append(tr_df)
-                groups.append(len(tr_df))
-
-        if not train_dfs:
-            print("Error: Insufficient historical training data.")
-            return 1
-
-        full_train = pd.concat(train_dfs, ignore_index=True)
-        X_train = full_train[feature_cols].fillna(0.0)
-        y_train = full_train["target_rank"].values
-
-        ranker = XGBoostLambdaMARTRanker(n_estimators=80, max_depth=3, learning_rate=0.08)
-        ranker.fit(X_train, y_train, groups=groups)
-
-        X_event = event_df[feature_cols].fillna(0.0)
-        predicted_ranks = ranker.predict(X_event)
-        posterior_draws = ranker.sample_posterior_permutations(X_event, n_draws=1000)
-
-        # Calibrated DNF & Complete outcome space
-        dnf_model = CalibratedDNFModel().fit(full_train)
-        p_dnf = dnf_model.predict_p_dnf(event_df)
-        utilities = ranker.predict_utilities(X_event)
-        reliabilities = event_df["cpi_reliability"].values
-        outcomes = CompleteOutcomeSpaceEngine.compute_complete_distribution(
-            utilities, p_dnf, reliabilities, n_draws=10000
-        )
-
-        event_df = event_df.assign(
-            predicted_rank=predicted_ranks,
-            p_dnf=p_dnf,
-            expected_pos=[o["expected_position"] for o in outcomes],
-            expected_classified=[o["expected_classified_position"] for o in outcomes],
-            rank_p05=[o["rank_p05"] for o in outcomes],
-            rank_p95=[o["rank_p95"] for o in outcomes],
-            p_win=[o["p_win"] for o in outcomes],
-            p_podium=[o["p_podium"] for o in outcomes],
-        )
-
-        sorted_df = event_df.sort_values("predicted_rank")
-
-        print("\n" + "=" * 125)
-        print(f"PACE RACE PREDICTION & OUTCOME DISTRIBUTION: SEASON {args.target_season} ROUND {args.target_round}")
-        print("=" * 125)
-        display_cols = [
-            "predicted_rank", "driver_id", "constructor_id", "grid_position",
-            "rank_p05", "rank_p95", "expected_classified", "expected_pos",
-            "p_win", "p_podium", "p_dnf", "finish_position",
-        ]
-        print(sorted_df[display_cols].to_string(index=False))
-
-        print("\n" + "=" * 105)
-        print("DRIVER PREDICTION ATTRIBUTIONS (SHAP-STYLE LOCAL ADDITIVE DECOMPOSITION):")
-        print("=" * 105)
-        explainer = PredictionExplainer(feature_cols)
-        for _, row in sorted_df.head(5).iterrows():
-            exp = explainer.explain_driver_prediction(
-                driver_id=row["driver_id"],
-                driver_features=row,
-                predicted_rank=int(row["predicted_rank"]),
-                grid_position=float(row["grid_position"]),
-                model_name="XGBoost_LambdaMART",
-            )
-            print(f"\n[P{exp['predicted_rank']}] {exp['driver_id'].upper()} ({row['constructor_id']}):")
-            for factor in exp["attributions"]:
-                print(f"  * {factor['factor']}: {factor['narrative']}")
-        return 0
+    if args.predict_race or args.monte_carlo is not None:
+        return _run_universal_prediction(args)
 
     if args.simulate_race:
         import pandas as pd
@@ -1373,114 +1532,7 @@ def main() -> int:
             print(f"  * Lap {int(fl['lap'])}: {fl['driver_id']} ({fl['constructor_id']}) — {fl['lap_time']:.3f}s")
         return 0
 
-    if args.monte_carlo:
-        import pandas as pd
-        import numpy as np
-        from src.features.pipeline import FeaturePipeline
-        from src.models.statistical import RidgePositionRegressor
-        from src.models.ranker import XGBoostLambdaMARTRanker
-        from src.simulation.monte_carlo import MonteCarloSimulationEngine
-        from src.simulation.realism import SimulationRealismAuditor
-        from src.evaluation.calibration import ProbabilityCalibrationEvaluator
-
-        print(f"\nInitializing Phase 4 Stage 6 Monte Carlo Simulator: Season {args.target_season} Round {args.target_round} (Horizon: {args.horizon})...")
-        print(f"Sampling {args.simulations} Stochastic Event-Driven Grand Prix Simulations...")
-
-        rr = pd.read_parquet("data/historical/historical_race_results.parquet")
-        q = pd.read_parquet("data/historical/historical_qualifying.parquet")
-        laps = pd.read_parquet("data/historical/historical_laps.parquet")
-        app = pd.read_parquet("data/historical/driver_circuit/driver_circuit_appearances.parquet")
-        circ = pd.read_parquet("data/historical/driver_circuit/circuit_characteristics.parquet")
-
-        pipeline = FeaturePipeline(rr, q, laps, app, circ)
-        event_df = pipeline.compile_features_for_event(
-            season=args.target_season,
-            round_num=args.target_round,
-            horizon=args.horizon,
-        )
-
-        if event_df.empty:
-            print(f"Error: No data available for Season {args.target_season} Round {args.target_round}")
-            return 1
-
-        feature_cols = [
-            "dpi_rating", "dpi_uncertainty", "driver_starts", "cpi_pole_gap_pct",
-            "cpi_reliability", "circuit_affinity_mean", "circuit_length_km",
-            "grid_position", "grid_x_overtaking",
-        ]
-
-        all_events = rr[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
-        prior_events = [
-            (int(s), int(r)) for s, r in all_events
-            if (s < args.target_season) or (s == args.target_season and r < args.target_round)
-        ]
-
-        train_dfs = [pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True) for s, r in prior_events[:15]]
-        train_dfs = [df for df in train_dfs if not df.empty]
-        full_train = pd.concat(train_dfs, ignore_index=True)
-
-        ridge = RidgePositionRegressor().fit(full_train[feature_cols].fillna(0.0), full_train["target_rank"].values)
-        raw_pred = ridge.model.predict(ridge.scaler.transform(event_df[feature_cols].fillna(0.0)))
-        event_df["predicted_utility"] = -raw_pred
-
-        circuit_id = event_df["circuit_id"].iloc[0] if "circuit_id" in event_df.columns else "albert_park"
-        circuit_length = float(event_df["circuit_length_km"].iloc[0]) if "circuit_length_km" in event_df.columns else 5.278
-        tyre_stress = float(event_df["tyre_stress_level"].iloc[0]) if "tyre_stress_level" in event_df.columns else 3.0
-        base_lap_time = 82.0 if circuit_id == "albert_park" else 88.0
-
-        mc_engine = MonteCarloSimulationEngine(utility_scaling_factor=0.05, n_jobs=-1)
-        mc_result = mc_engine.run_simulations(
-            event_features=event_df,
-            n_simulations=args.simulations,
-            total_laps=args.laps,
-            circuit_id=circuit_id,
-            circuit_length_km=circuit_length,
-            base_lap_time=base_lap_time,
-            tyre_stress_level=tyre_stress,
-            random_seed=42,
-        )
-
-        df_mc = mc_result.to_dataframe()
-
-        print("\n" + "=" * 135)
-        print(f"PACE STAGE 6: MONTE CARLO PROBABILISTIC PREDICTIONS — {circuit_id.replace('_', ' ').upper()} ({args.simulations} RUNS)")
-        print("=" * 135)
-        disp_cols = [
-            "predicted_rank", "driver_id", "constructor_id", "grid_position",
-            "expected_position", "most_likely_position", "p05", "p95",
-            "p_win", "p_podium", "p_top5", "p_points", "p_dnf_mech", "p_dnf_inc", "p_dnf_total", "mcse_win",
-        ]
-        print(df_mc[disp_cols].to_string(index=False))
-
-        print("\n" + "=" * 80)
-        print("GRID-LEVEL MATHEMATICAL CONSISTENCY VERIFICATION:")
-        print("=" * 80)
-        math_check = mc_result.verify_mathematical_consistency()
-        for k, v in math_check.items():
-            print(f"  - {k}: {v}")
-
-        print("\n" + "=" * 80)
-        print("MACRO SIMULATION REALISM & EVENT FREQUENCY AUDIT:")
-        print("=" * 80)
-        audit = SimulationRealismAuditor.audit_event_frequencies(mc_result)
-        print(f"All Frequencies Plausible: {audit['all_frequencies_plausible']}")
-        for ev, stats in audit["detailed_audit"].items():
-            print(f"  * {ev:<26}: Sim={stats['simulated_mean']:<6} | F1 Norm={stats['historical_norm']:<5} | Range={stats['plausible_range']} | InRange={stats['in_plausible_range']}")
-
-        stability = SimulationRealismAuditor.evaluate_distribution_stability(mc_result.convergence_traces)
-        print(f"\nDistribution Convergence: {stability['diagnostics']}")
-        print(f"  * Max Win Prob Shift: {stability['max_win_probability_shift']:.4f}")
-        print(f"  * Max Podium Prob Shift: {stability['max_podium_probability_shift']:.4f}")
-
-        if "finish_position" in event_df.columns and event_df["finish_position"].notna().any():
-            print("\n" + "=" * 80)
-            print("PROBABILITY CALIBRATION EVALUATION (VS OUT-OF-SAMPLE ACTUALS):")
-            print("=" * 80)
-            calib = ProbabilityCalibrationEvaluator.evaluate_monte_carlo_race(event_df, mc_result)
-            for k, v in calib.items():
-                print(f"  - {k}: {v:.4f}" if isinstance(v, float) else f"  - {k}: {v}")
-
-        return 0
+    # Universal prediction & Monte Carlo modes are handled above via _run_universal_prediction(args).
 
     # Default action if no flags provided
     parser.print_help()

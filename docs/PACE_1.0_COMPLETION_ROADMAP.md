@@ -248,7 +248,7 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 - **Expected Deliverables:** Hardened `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`, `tests/test_walk_forward_backtest.py`.
 - **Criticality:** **CRITICAL** (Required for Universal Prediction).
 
-#### Stage 6.3: Generalized Production Reporting Engine & Universal CLI
+#### Stage 6.3: Generalized Production Reporting Engine & Universal CLI [COMPLETED]
 - **Objective:** Build a race-agnostic reporting engine (`src/reporting/generator.py`) and wire the universal `--predict-race` CLI in `main.py`.
 - **Existing Components to Reuse:** `src/simulation/monte_carlo.py`, `src/evaluation/explainability.py`, `main.py`.
 - **Required Modifications & New Components:**
@@ -295,7 +295,7 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 | **5.1–5.6** | Phase 5 Multi-Source Data & Reconciliation Foundation | **COMPLETE** | **YES (Foundation)** | `src/data/`, 172 passing tests |
 | **6.1** | Universal Temporal Cutoff, Leak Fixes & Coverage Auditor | **COMPLETE** | **YES** | `src/features/cutoff.py`, `pipeline.py`, `event_availability.py` |
 | **6.2** | Walk-Forward Backtester Hardening (H1/H2/H3) & `REQ-H5` Tests | **COMPLETE** | **YES** | `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`, `tests/test_walk_forward_backtest.py` |
-| **6.3** | Generalized Production Reporting & Universal CLI | **NEXT (Critical)** | **YES** | `src/reporting/generator.py`, `main.py` |
+| **6.3** | Generalized Production Reporting & Universal CLI | **COMPLETE** | **YES** | `src/reporting/generator.py`, `main.py`, `tests/test_reporting.py` |
 | **6.4** | Optional Telemetry, Clean-Air DPI & Circuit Profiles (incl. Vegas) | Optional | No | `src/analytics/telemetry.py`, circuit profiles |
 | **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | Parallel / Medium | No | `src/championship/` |
 | **8.1** | Multi-Season E2E Verification & PACE 1.0 Release Freeze (`v1.0.0`) | **Final Gate** | **YES** | Multi-season verified predictions, `v1.0.0` |
