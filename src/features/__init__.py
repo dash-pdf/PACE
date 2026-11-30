@@ -24,7 +24,21 @@ from src.features.driver_circuit import (
     EmpiricalBayesCircuitAffinity,
     extract_circuit_topology_features,
 )
-from src.features.pipeline import FeaturePipeline
+from src.features.pipeline import (
+    FeaturePipeline,
+    FeatureBundle,
+    FEATURE_COLUMNS,
+    OUTCOME_COLUMNS,
+)
+from src.features.cutoff import (
+    PredictionCutoff,
+    IsolationMode,
+    resolve_prediction_cutoff,
+    filter_prior_records,
+    filter_target_practice_laps,
+    filter_target_qualifying,
+    filter_target_sprint,
+)
 
 __all__ = [
     "Glicko2Engine",
@@ -46,4 +60,14 @@ __all__ = [
     "EmpiricalBayesCircuitAffinity",
     "extract_circuit_topology_features",
     "FeaturePipeline",
+    "FeatureBundle",
+    "FEATURE_COLUMNS",
+    "OUTCOME_COLUMNS",
+    "PredictionCutoff",
+    "IsolationMode",
+    "resolve_prediction_cutoff",
+    "filter_prior_records",
+    "filter_target_practice_laps",
+    "filter_target_qualifying",
+    "filter_target_sprint",
 ]

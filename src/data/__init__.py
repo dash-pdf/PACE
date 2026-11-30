@@ -210,6 +210,11 @@ from src.data.cross_source_reconciler import (
     DomainReconciliationSummary,
 )
 from src.data.quality_framework import DataQualityEvaluator
+from src.data.event_availability import (
+    EventSupportStatus,
+    EventDataAvailability,
+    EventDataAuditor,
+)
 
 __all__ = [
     "DRIVERS_SCHEMA",
@@ -391,4 +396,7 @@ __all__ = [
     "CrossSourceReconciliationReport",
     "DomainReconciliationSummary",
     "DataQualityEvaluator",
+    "EventSupportStatus",
+    "EventDataAvailability",
+    "EventDataAuditor",
 ]

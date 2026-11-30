@@ -61,23 +61,28 @@ class PredictionCutoff:
 ```
 
 1. **Event-Time Isolation (Mandatory):**
-   - **H1 (Pre-Weekend):** Only records with `(s < season) | ((s == season) & (r < round_num))`. Zero target-weekend sessions allowed.
-   - **H2 (Post-FP2):** H1 + target-event `FP1` and `FP2` (where `session_timestamp_utc <= cutoff_utc` if available). Target `FP3`, `Sprint Qualifying`, `Sprint`, `Qualifying`, and `Race` are strictly forbidden.
-   - **H3 (Post-Qualifying):** H1 + target-event `FP1`, `FP2`, `FP3`, and `Qualifying` (`<= cutoff_utc`). Target `Race` is strictly forbidden; target `Sprint` is excluded by default unless `include_prior_sprint=True` and the Sprint preceded GP Qualifying on that weekend's schedule.
-2. **Availability-Time Isolation (Honest Audit):**
-   - Where `retrieved_at` reflects post-event bulk ingestion (e.g. `2026-11-22` for historical 2024 Kaggle/Jolpica datasets), PACE **must not** falsely claim `AS_KNOWN_AT_THE_TIME`. Instead, it sets `isolation_mode = "EVENT_TIME_ONLY"` and records this explicitly in the prediction report.
+   - **H1 (Pre-Weekend):** Only records with `(s < season) | ((s == season) & (r < round_num))`. Zero target-weekend session data allowed.
+   - **H2 (Post-FP2):** H1 + target-event `FP1` and `FP2` (subject to `session_timestamp_utc <= cutoff_utc` when session timestamps are available). Target `FP3`, `Sprint Qualifying`, `Sprint`, `Qualifying`, and `Race` are strictly forbidden.
+   - **H3 (Post-Qualifying):** H1 + target-event `FP1`, `FP2`, `FP3`, and `Qualifying` (`<= cutoff_utc`). Target Grand Prix `Race` is strictly prohibited at every horizon; target `Sprint` is excluded unless `include_prior_sprint=True` and the Sprint session is verified to have occurred prior to the GP Qualifying cutoff on that event's actual session schedule.
+   - **Sprint-Weekend Chronology:** Resolve the actual session sequence per event (`unified_sessions.parquet` / `historical_sessions.parquet`) rather than assuming a fixed weekend format; apply cutoff rules to individual sessions.
+2. **Availability-Time Isolation (Strict Honesty Rule):**
+   - `retrieved_at` alone does **not** establish when a record became publicly available.
+   - Only assign `AS_KNOWN_AT_THE_TIME` when genuinely supported by publication timestamps, archived pre-race snapshots, or equivalent evidence; otherwise assign `EVENT_TIME_ONLY`.
 
-### 3.3 Leak-Free Feature Reconstruction & Entry-List Discovery
+### 3.3 Leak-Free Feature Reconstruction, Participant Discovery & `X` / `y` / `metadata` Separation
 
-- **Entry-List Discovery Without `race_results`:**
-  - `H3`: Participating `(driver_id, constructor_id)` extracted from target-event `qualifying` (or `practice_laps`), supplemented by `get_driver_substitutions(season, round)`.
-  - `H2`: Extracted from target-event `practice_laps` (FP1/FP2) + `get_driver_substitutions(season, round)`.
-  - `H1`: Extracted from the latest prior round `(season, round - 1)` + `get_driver_substitutions(season, round)` + active season roster.
-- **Strict Feature/Outcome Separation:**
-  - `FeaturePipeline.compile_features_for_event(...)` returns **only** eligible feature columns (zero `finish_position`, `is_classified`, `is_dnf`, `target_rank`).
-  - Backtesting joins actual outcomes separately *after* prediction generation via `attach_target_outcomes()`.
+- **Participant Discovery Hierarchy (Never Blindly Assume Prior Grid):**
+  1. **Official event-specific entry list** (explicitly supplied `entry_list` or official entry feed).
+  2. **Event-specific practice or qualifying participation data**, subject to horizon availability (`H2`: FP1/FP2; `H3`: FP1/FP2/FP3/Qualifying).
+  3. **Previous-round participants plus documented substitutions** (`get_driver_substitutions(season, round)`) as a fallback only, explicitly flagged `participant_coverage_status = "FALLBACK_PRIOR_ROUND"` (uncertain/incomplete).
+  4. If none are available, explicitly flag `"INSUFFICIENT_DATA"` / `"UNRESOLVED"`.
+- **Strict Separation of `X`, `y`, and `metadata`:**
+  - `compile_event_bundle(...)` returns `(X, y, metadata, availability, cutoff)`:
+    - `X`: strictly cutoff-valid prediction features (zero target labels).
+    - `y`: target-event outcomes (`finish_position`, `is_classified`, `is_dnf`, `target_rank`), populated **only** for training and post-race evaluation via `attach_target_outcomes()`.
+    - `metadata`: `season`, `round`, `circuit_id`, `layout_id`, `driver_id`, `constructor_id`, `horizon`, `cutoff_timestamp_utc`, `isolation_mode`, `participant_source`, `participant_coverage_status`.
   - `self.laps` is filtered strictly to `(season < s) | ((season == s) & (round < r))` before computing `calculate_pace_consistency_cv`.
-  - `self.practice_laps` is filtered to `(FP1, FP2)` for `H2` and `(FP1, FP2, FP3)` for `H3` to extract clean-air long-run pace and tyre degradation proxies.
+  - `self.practice_laps` is filtered strictly by allowed session types (`FP1`/`FP2` for `H2`; `FP1`–`FP3` for `H3`) and cutoff timestamp.
 
 ### 3.4 Historical Layout, Constructor & Regulation Resolution
 

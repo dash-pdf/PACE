@@ -222,15 +222,20 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 - **Objective:** Enable leak-free prediction for **any** season, round, and horizon (`H1`, `H2`, `H3`) using only information available at the selected prediction cutoff.
 - **Existing Components to Reuse:** `src/features/pipeline.py`, `src/data/canonical_registry.py`, `src/data/championship_analytics.py`.
 - **Required Modifications & New Components:**
-  - Create `src/features/cutoff.py`: Defines `PredictionCutoff` enforcing Event-Time Isolation and honest Availability-Time (`EVENT_TIME_ONLY` vs `AS_KNOWN_AT_THE_TIME`) reporting, plus Sprint-weekend session sequence isolation.
+  - Create `src/features/cutoff.py`: Defines `PredictionCutoff` enforcing Event-Time Isolation, honest Availability-Time (`EVENT_TIME_ONLY` vs `AS_KNOWN_AT_THE_TIME` — never inferred from `retrieved_at` alone), exact horizon boundaries (`H1`: no target weekend; `H2`: FP1/FP2; `H3`: FP1/FP2/FP3/Qualifying), and Sprint-weekend session-level chronology.
   - Create `src/data/event_availability.py`: Classifies every requested `(season, round)` into `FULLY_SUPPORTED`, `SUPPORTED_MISSING_OPTIONAL`, `LIMITED_HISTORICAL_COVERAGE`, `UNSUPPORTED_EVENT`, or `INSUFFICIENT_DATA`.
   - Harden `src/features/pipeline.py`:
-    - Discover participating entry lists without reading `race_results` (using `qualifying`, `practice_laps`, prior round grid, and `get_driver_substitutions`).
-    - Remove target outcome columns (`finish_position`, `is_classified`, `is_dnf`, `target_rank`) from `compile_features_for_event()`.
+    - Implement `compile_event_bundle(...)` separating `X` (cutoff-valid features), `y` (outcomes attached only for training/evaluation), and `metadata`.
+    - Implement the 4-tier participant discovery hierarchy (official entry list $\to$ horizon-eligible practice/qualifying $\to$ flagged fallback prior-round + substitutions $\to$ unresolved).
     - Filter `self.laps` strictly to prior rounds before `calculate_pace_consistency_cv`.
     - Wire `self.practice_laps` into `H2` (FP1/FP2) and `H3` (FP1–FP3).
     - Resolve `CanonicalCircuitLayout`, `resolve_constructor_for_season`, and `F1ScoringRules` for the target season.
-- **Expected Deliverables:** `src/features/cutoff.py`, `src/data/event_availability.py`, hardened `src/features/pipeline.py`, temporal leakage unit tests.
+- **Acceptance Criteria:**
+  - Inference (`include_outcomes=False` / `compile_event_bundle`) succeeds without target `race_results` and returns zero outcome columns in `X`.
+  - Mutating or deleting target-race outcomes, target-race laps, or future-round rows produces bitwise-identical `X` across `H1`, `H2`, and `H3`.
+  - `H2` never sees FP3/Qualifying/Sprint/Race; `H3` never sees Race or post-cutoff Sprint; `EVENT_TIME_ONLY` is assigned when historical publication timestamps are absent.
+  - All existing PACE tests pass without regression.
+- **Expected Deliverables:** `src/features/cutoff.py`, `src/data/event_availability.py`, hardened `src/features/pipeline.py`, temporal leakage unit tests (`tests/test_temporal_isolation.py`).
 - **Criticality:** **CRITICAL** (Required for Universal Prediction).
 
 #### Stage 6.2: Chronological Walk-Forward Backtester Hardening (H1, H2, H3)
