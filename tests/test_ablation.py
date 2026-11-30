@@ -35,9 +35,12 @@ def _build_12car_datasets():
                     "finish_position": pos, "qualifying_position": pos, "is_dnf": False,
                 })
 
+    q_extra_df = pd.DataFrame(q_extra)
+    q_extra_df["q3_time_ms"] = q_extra_df["q3_time_ms"].astype(float)
+
     return (
         pd.concat([rr, pd.DataFrame(rr_extra)], ignore_index=True),
-        pd.concat([q, pd.DataFrame(q_extra)], ignore_index=True),
+        pd.concat([q, q_extra_df], ignore_index=True),
         laps,
         pd.concat([app, pd.DataFrame(app_extra)], ignore_index=True),
         circ,

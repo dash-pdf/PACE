@@ -10,7 +10,7 @@ def test_parse_time_to_ms():
     assert parse_time_to_ms(54321.0) == 54321.0
 
     # Timedelta
-    td = pd.Timedelta("90.123s")
+    td = pd.Timedelta(seconds=90.123)
     assert parse_time_to_ms(td) == 90123.0
 
     # mm:ss.sss string

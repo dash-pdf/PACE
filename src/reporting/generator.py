@@ -42,8 +42,12 @@ def _resolve_event_metadata(
 
     registry = get_canonical_registry()
     ev_res = registry.resolve_event(season=cutoff.season, round_num=cutoff.round_num, strict=False)
-    if ev_res.is_resolved and ev_res.metadata:
-        official = ev_res.metadata.get("event_name") or ev_res.metadata.get("official_name")
+    if ev_res.is_resolved and ev_res.entity is not None:
+        official = (
+            getattr(ev_res.entity, "official_name", None)
+            or getattr(ev_res.entity, "event_name", None)
+            or getattr(ev_res.entity, "gp_name", None)
+        )
         if official:
             return str(official), slugify_event_name(str(official))
 

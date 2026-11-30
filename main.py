@@ -45,8 +45,15 @@ def _resolve_target_round_from_event(
     from src.data.canonical_registry import get_canonical_registry
     registry = get_canonical_registry()
     ev_res = registry.resolve_event(season=season, round_num=None, event_name=event_query, strict=False)
-    if ev_res.is_resolved and ev_res.metadata and ev_res.metadata.get("round") is not None:
-        return int(ev_res.metadata["round"]), str(ev_res.metadata.get("event_name") or event_query.strip())
+    if ev_res.is_resolved and ev_res.entity is not None:
+        r_num = getattr(ev_res.entity, "round_number", None) or getattr(ev_res.entity, "round", None)
+        if r_num is not None:
+            e_name = (
+                getattr(ev_res.entity, "official_name", None)
+                or getattr(ev_res.entity, "event_name", None)
+                or event_query.strip()
+            )
+            return int(r_num), str(e_name)
 
     raise ValueError(f"Could not resolve event '{event_query}' for season {season}.")
 
@@ -87,7 +94,18 @@ def _run_universal_prediction(args: argparse.Namespace) -> int:
         f"(Horizon: {args.horizon}, Seed: {args.seed})..."
     )
 
-    pipeline = FeaturePipeline(rr, q, laps, app, circ)
+    prac_path = Path("data/historical/historical_practice_laps.parquet")
+    sess_path = Path("data/historical/historical_sessions.parquet")
+    prac = pd.read_parquet(prac_path) if prac_path.exists() else None
+    sess = pd.read_parquet(sess_path) if sess_path.exists() else None
+
+    # Scope historical lookback to a 5-season window for responsive CLI execution
+    min_season = max(1950, int(args.target_season) - 5)
+    rr_win = rr[rr["season"] >= min_season]
+    q_win = q[q["season"] >= min_season] if "season" in q.columns else q
+    laps_win = laps[laps["season"] >= min_season] if "season" in laps.columns else laps
+
+    pipeline = FeaturePipeline(rr_win, q_win, laps_win, app, circ, historical_practice_laps=prac, sessions_df=sess)
     bundle = pipeline.compile_event_bundle(
         season=args.target_season,
         round_num=target_round,
@@ -117,7 +135,7 @@ def _run_universal_prediction(args: argparse.Namespace) -> int:
 
     train_dfs = []
     groups = []
-    for s, r in prior_events:
+    for s, r in prior_events[-15:]:
         tr_df = pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True)
         if not tr_df.empty and len(tr_df) >= 10:
             train_dfs.append(tr_df)
@@ -151,10 +169,13 @@ def _run_universal_prediction(args: argparse.Namespace) -> int:
     explainer = PredictionExplainer(feature_cols)
 
     if use_monte_carlo:
+        from src.simulation.circuit_profiles import get_circuit_profile
+
         circuit_id = str(event_df["circuit_id"].iloc[0]) if "circuit_id" in event_df.columns else bundle.availability.circuit_id
-        circuit_length = float(event_df["circuit_length_km"].iloc[0]) if "circuit_length_km" in event_df.columns else 5.278
-        tyre_stress = float(event_df["tyre_stress_level"].iloc[0]) if "tyre_stress_level" in event_df.columns else 3.0
-        base_lap_time = 82.0 if circuit_id == "albert_park" else 88.0
+        profile = get_circuit_profile(circuit_id)
+        circuit_length = float(event_df["circuit_length_km"].iloc[0]) if "circuit_length_km" in event_df.columns else profile.length_km
+        tyre_stress = float(event_df["tyre_stress_level"].iloc[0]) if "tyre_stress_level" in event_df.columns else profile.tyre_stress_level
+        base_lap_time = profile.base_lap_time_s
 
         mc_engine = MonteCarloSimulationEngine(utility_scaling_factor=0.05, n_jobs=-1)
         mc_result = mc_engine.run_simulations(
@@ -220,6 +241,13 @@ def _run_universal_prediction(args: argparse.Namespace) -> int:
             print(f"\nExported Markdown briefing: {exported['markdown_path']}")
             print(f"Exported JSON prediction:  {exported['json_path']}")
 
+        if getattr(args, "forecast_championship", False):
+            _run_championship_forecast(
+                args,
+                round_predictions={target_round: mc_result},
+                as_of_round_override=max(0, target_round - 1),
+            )
+
         return 0
 
     # Point + analytical outcome space mode (--predict-race without --monte-carlo / --export-report)
@@ -265,6 +293,58 @@ def _run_universal_prediction(args: argparse.Namespace) -> int:
         print(f"\n[P{exp['predicted_rank']}] {exp['driver_id'].upper()} ({row['constructor_id']}):")
         for factor in exp["attributions"]:
             print(f"  * {factor['factor']}: {factor['narrative']}")
+    return 0
+
+
+def _run_championship_forecast(
+    args: argparse.Namespace,
+    round_predictions: dict | None = None,
+    as_of_round_override: int | None = None,
+) -> int:
+    """Execute Phase 7 Monte Carlo championship forecast from a mid-season cutoff."""
+    from src.data.championship_analytics import ChampionshipAnalytics
+    from src.championship.forecaster import MonteCarloChampionshipForecaster
+
+    rr = pd.read_parquet("data/historical/historical_race_results.parquet")
+    sp_path = Path("data/historical/historical_sprints.parquet")
+    ds_path = Path("data/historical/historical_driver_standings.parquet")
+    cs_path = Path("data/historical/historical_constructor_standings.parquet")
+
+    sp = pd.read_parquet(sp_path) if sp_path.exists() else pd.DataFrame()
+    ds = pd.read_parquet(ds_path) if ds_path.exists() else pd.DataFrame()
+    cs = pd.read_parquet(cs_path) if cs_path.exists() else pd.DataFrame()
+
+    analytics = ChampionshipAnalytics(
+        df_race_results=rr,
+        df_sprints=sp,
+        df_driver_standings=ds,
+        df_constructor_standings=cs,
+    )
+    forecaster = MonteCarloChampionshipForecaster(analytics)
+    as_of = as_of_round_override if as_of_round_override is not None else int(args.target_round)
+    n_sims = (
+        args.monte_carlo
+        if (args.monte_carlo is not None and args.monte_carlo > 0)
+        else args.simulations
+    )
+
+    res = forecaster.forecast(
+        season=args.target_season,
+        as_of_round=as_of,
+        total_rounds=args.total_rounds,
+        n_simulations=n_sims,
+        random_seed=args.seed,
+        round_predictions=round_predictions,
+    )
+    cons = res.verify_probability_conservation()
+    print("\n" + "=" * 105)
+    print(
+        f"PACE CHAMPIONSHIP FORECAST — SEASON {args.target_season} "
+        f"(AS OF ROUND {as_of} / {args.total_rounds}, {n_sims} SIMS, SEED={args.seed})"
+    )
+    print("=" * 105)
+    print(res.driver_forecast.head(10).to_string(index=False))
+    print(f"\nProbability Conservation Valid: {cons['is_valid']}")
     return 0
 
 
@@ -377,6 +457,17 @@ def main() -> int:
         type=str,
         default="reports",
         help="Output directory for exported prediction reports (default: reports)",
+    )
+    parser.add_argument(
+        "--forecast-championship",
+        action="store_true",
+        help="Execute Phase 7 Monte Carlo WDC/WCC championship forecast from --target-round cutoff",
+    )
+    parser.add_argument(
+        "--total-rounds",
+        type=int,
+        default=24,
+        help="Total scheduled championship rounds in --target-season (default: 24)",
     )
     parser.add_argument(
         "--seasons",
@@ -1446,6 +1537,9 @@ def main() -> int:
 
     if args.predict_race or args.monte_carlo is not None:
         return _run_universal_prediction(args)
+
+    if args.forecast_championship:
+        return _run_championship_forecast(args)
 
     if args.simulate_race:
         import pandas as pd

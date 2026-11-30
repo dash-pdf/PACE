@@ -248,3 +248,27 @@ def test_universal_cli_predict_race_with_event_and_export(tmp_path: Path, monkey
     assert payload["simulation"]["n_simulations"] == 30
     assert payload["simulation"]["random_seed"] == 77
     assert "qualifying" in payload["cutoff"]["forbidden_target_sessions"]
+
+
+def test_resolve_event_metadata_from_canonical_registry():
+    """Verify _resolve_event_metadata resolves CanonicalEvent.entity without AttributeError."""
+    from src.reporting.generator import _resolve_event_metadata
+
+    cutoff = resolve_prediction_cutoff(season=2020, round_num=2, horizon="H3")
+    availability = EventDataAvailability(
+        season=2020,
+        round_num=2,
+        circuit_id="red_bull_ring",
+        layout_id=None,
+        horizon="H3",
+        status=EventSupportStatus.SUPPORTED_MISSING_OPTIONAL,
+        prior_events_count=10,
+        has_target_qualifying=True,
+        has_target_practice=False,
+        has_prior_laps=False,
+        has_tum_geometry=True,
+        tum_layout_compatible=True,
+    )
+    name, slug = _resolve_event_metadata(cutoff, availability, event_name=None)
+    assert isinstance(name, str) and len(name) > 0
+    assert isinstance(slug, str) and len(slug) > 0
