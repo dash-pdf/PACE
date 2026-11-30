@@ -267,12 +267,12 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 
 ### Phase 7: Championship Analytics & Scenario Modelling
 
-#### Stage 7.1: Driver & Constructor Championship Standings Engine [PARTIALLY IMPLEMENTED IN STAGE 5.3]
+#### Stage 7.1: Driver & Constructor Championship Standings Engine [COMPLETED]
 - **Objective:** Extend `src/data/championship_analytics.py` (which already implements historical scoring rules 1950–2026 and mathematical elimination thresholds) with full FIA countback tiebreakers across any season.
-- **Expected Deliverables:** Hardened `src/data/championship_analytics.py` / `src/championship/standings.py`.
+- **Expected Deliverables:** Hardened `src/data/championship_analytics.py` (`apply_fia_countback_tiebreak`).
 - **Criticality:** High (Agreed Scope E).
 
-#### Stage 7.2: What-If Championship Scenarios & Monte Carlo Title Forecaster
+#### Stage 7.2: What-If Championship Scenarios & Monte Carlo Title Forecaster [COMPLETED]
 - **Objective:** Simulate remaining championship rounds via `MonteCarloSimulationEngine` to compute probabilistic driver and constructor title odds from any mid-season cutoff.
 - **Expected Deliverables:** `src/championship/forecaster.py`, `tests/test_championship_forecaster.py`.
 - **Criticality:** Medium.
@@ -297,8 +297,8 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 | **6.2** | Walk-Forward Backtester Hardening (H1/H2/H3) & `REQ-H5` Tests | **COMPLETE** | **YES** | `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`, `tests/test_walk_forward_backtest.py` |
 | **6.3** | Generalized Production Reporting & Universal CLI | **COMPLETE** | **YES** | `src/reporting/generator.py`, `main.py`, `tests/test_reporting.py` |
 | **6.4** | Optional Telemetry, Clean-Air DPI & Circuit Profiles (incl. Vegas) | **COMPLETE** | No | `src/analytics/telemetry.py`, `src/features/dpi.py`, `src/simulation/circuit_profiles.py` |
-| **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | **NEXT (High)** | No | `src/championship/` |
-| **8.1** | Multi-Season E2E Verification & PACE 1.0 Release Freeze (`v1.0.0`) | **Final Gate** | **YES** | Multi-season verified predictions, `v1.0.0` |
+| **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | **COMPLETE** | No | `src/data/championship_analytics.py`, `src/championship/forecaster.py`, `tests/test_championship_forecaster.py` |
+| **8.1** | Multi-Season E2E Verification & PACE 1.0 Release Freeze (`v1.0.0`) | **NEXT (Final Gate)** | **YES** | Multi-season verified predictions, `v1.0.0` |
 
 ---
 

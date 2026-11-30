@@ -188,6 +188,47 @@ class F1ScoringRules:
 # Championship Analytics Engine
 # ---------------------------------------------------------------------------
 
+def apply_fia_countback_tiebreak(
+    standings_df: pd.DataFrame,
+    race_results_df: Optional[pd.DataFrame],
+    entity_col: str = "driver_id",
+    max_position: int = 25,
+) -> pd.DataFrame:
+    """Sort championship standings using full FIA countback tiebreakers.
+
+    Orders entities by:
+    1. Total points descending.
+    2. Count of 1st-place finishes descending, then 2nd, 3rd, ..., up to `max_position`.
+    3. Deterministic alphabetical `entity_col` ascending if still tied.
+    """
+    if standings_df.empty:
+        return standings_df
+
+    count_maps: Dict[str, Tuple[int, ...]] = {}
+    if race_results_df is not None and not race_results_df.empty and entity_col in race_results_df.columns:
+        valid_rr = race_results_df[race_results_df["finish_position"].notna()].copy()
+        valid_rr["finish_pos_int"] = valid_rr["finish_position"].astype(int)
+        for ent_id, grp in valid_rr.groupby(entity_col):
+            vc = grp["finish_pos_int"].value_counts().to_dict()
+            count_maps[str(ent_id)] = tuple(int(vc.get(pos, 0)) for pos in range(1, max_position + 1))
+
+    zero_tuple = tuple(0 for _ in range(max_position))
+    work = standings_df.copy()
+    sort_keys = [
+        (
+            -float(row["points"]),
+            tuple(-c for c in count_maps.get(str(row[entity_col]), zero_tuple)),
+            str(row[entity_col]),
+        )
+        for _, row in work.iterrows()
+    ]
+    work["_fia_sort_key"] = sort_keys
+    work = work.sort_values(by="_fia_sort_key", ascending=True).drop(columns=["_fia_sort_key"]).reset_index(drop=True)
+    work["position"] = range(1, len(work) + 1)
+    work["position_text"] = work["position"].astype(str)
+    return work
+
+
 class ChampionshipAnalytics:
     """Computes leak-free championship standings, points progressions, and elimination thresholds."""
 
@@ -289,10 +330,7 @@ class ChampionshipAnalytics:
                         "retrieved_at": "",
                     })
                 subset = pd.DataFrame(rows)
-                # Sort by points desc, then wins desc
-                subset = subset.sort_values(by=["points", "wins"], ascending=[False, False]).reset_index(drop=True)
-                subset["position"] = range(1, len(subset) + 1)
-                subset["position_text"] = subset["position"].astype(str)
+                subset = apply_fia_countback_tiebreak(subset, rr_sub, entity_col="driver_id")
 
         if subset.empty:
             return pd.DataFrame(columns=[
@@ -384,9 +422,7 @@ class ChampionshipAnalytics:
                         "retrieved_at": "",
                     })
                 subset = pd.DataFrame(rows)
-                subset = subset.sort_values(by=["points", "wins"], ascending=[False, False]).reset_index(drop=True)
-                subset["position"] = range(1, len(subset) + 1)
-                subset["position_text"] = subset["position"].astype(str)
+                subset = apply_fia_countback_tiebreak(subset, rr_sub, entity_col="constructor_id")
 
         if subset.empty:
             return pd.DataFrame(columns=[
