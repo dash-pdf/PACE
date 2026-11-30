@@ -373,39 +373,77 @@ class JolpicaClient:
             force_refresh=force,
         )
 
+    def _paginate_races_endpoint(
+        self,
+        endpoint: str,
+        result_key: str,
+        page_size: int = 100,
+        max_pages: int = 50,
+        force_refresh: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Paginate a RaceTable endpoint and merge nested result lists across page boundaries."""
+        merged_races: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        race_order: List[Tuple[str, str]] = []
+        offset = 0
+        page_count = 0
+
+        while page_count < max_pages:
+            page_count += 1
+            payload = self.request_endpoint(
+                endpoint,
+                params={"limit": page_size, "offset": offset},
+                force_refresh=force_refresh,
+            )
+            mr = payload.get("MRData", {})
+            total = int(mr.get("total", 0))
+            races = mr.get("RaceTable", {}).get("Races", [])
+            if not races:
+                break
+
+            page_items = 0
+            for race in races:
+                key = (str(race.get("season", "")), str(race.get("round", "")))
+                items = race.get(result_key, [])
+                if isinstance(items, list):
+                    page_items += len(items)
+                if key not in merged_races:
+                    merged_races[key] = dict(race)
+                    merged_races[key][result_key] = list(items) if isinstance(items, list) else []
+                    race_order.append(key)
+                else:
+                    if isinstance(items, list):
+                        merged_races[key][result_key].extend(items)
+
+            if offset + page_size >= total or page_items == 0:
+                break
+            offset += page_size
+
+        return [merged_races[k] for k in race_order]
+
     def fetch_race_results(self, season: int, round_num: Optional[int] = None, force: bool = False) -> List[Dict[str, Any]]:
-        """Fetch Grand Prix race results for a season or specific round."""
+        """Fetch Grand Prix race results for a season or specific round (with full pagination)."""
         if round_num is not None:
             ep = f"{season}/{round_num}/results"
-        else:
-            ep = f"{season}/results"
-
-        payload = self.request_endpoint(ep, force_refresh=force)
-        races = payload.get("MRData", {}).get("RaceTable", {}).get("Races", [])
-        return races
+            payload = self.request_endpoint(ep, params={"limit": 100}, force_refresh=force)
+            return payload.get("MRData", {}).get("RaceTable", {}).get("Races", [])
+        return self._paginate_races_endpoint(f"{season}/results", result_key="Results", page_size=100, force_refresh=force)
 
     def fetch_qualifying_results(self, season: int, round_num: Optional[int] = None, force: bool = False) -> List[Dict[str, Any]]:
-        """Fetch qualifying session results for a season or round."""
+        """Fetch qualifying session results for a season or round (with full pagination)."""
         if round_num is not None:
             ep = f"{season}/{round_num}/qualifying"
-        else:
-            ep = f"{season}/qualifying"
-
-        payload = self.request_endpoint(ep, force_refresh=force)
-        races = payload.get("MRData", {}).get("RaceTable", {}).get("Races", [])
-        return races
+            payload = self.request_endpoint(ep, params={"limit": 100}, force_refresh=force)
+            return payload.get("MRData", {}).get("RaceTable", {}).get("Races", [])
+        return self._paginate_races_endpoint(f"{season}/qualifying", result_key="QualifyingResults", page_size=100, force_refresh=force)
 
     def fetch_sprint_results(self, season: int, round_num: Optional[int] = None, force: bool = False) -> List[Dict[str, Any]]:
-        """Fetch sprint race results for a season or round."""
-        if round_num is not None:
-            ep = f"{season}/{round_num}/sprint"
-        else:
-            ep = f"{season}/sprint"
-
+        """Fetch sprint race results for a season or round (with full pagination)."""
         try:
-            payload = self.request_endpoint(ep, force_refresh=force)
-            races = payload.get("MRData", {}).get("RaceTable", {}).get("Races", [])
-            return races
+            if round_num is not None:
+                ep = f"{season}/{round_num}/sprint"
+                payload = self.request_endpoint(ep, params={"limit": 100}, force_refresh=force)
+                return payload.get("MRData", {}).get("RaceTable", {}).get("Races", [])
+            return self._paginate_races_endpoint(f"{season}/sprint", result_key="SprintResults", page_size=100, force_refresh=force)
         except Exception as e:
             logger.debug(f"No sprint results for {season} round {round_num}: {e}")
             return []

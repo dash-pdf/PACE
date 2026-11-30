@@ -1066,21 +1066,30 @@ def main() -> int:
             for r in sample_records:
                 print(f"  - [{r.domain}] {r.canonical_record_id}: Source={r.source_api} (ID={r.source_record_id}) -> Outcome={r.reconciliation_outcome} (Selected: {r.selected_source})")
 
+        five_src = tracker.audit_five_source_provenance()
+        print("\nFive-Source Provenance Coverage Audit:")
+        print(f"  {'Provider':<10} | {'Datasets':<8} | {'Ingested':<10} | {'InlineProv':<10} | {'LedgerRecs':<10} | {'MissingLedger':<13}")
+        print("  " + "-" * 74)
+        for prov, info in five_src.items():
+            print(
+                f"  {prov:<10} | {len(info['datasets_ingested']):<8} | {info['records_ingested']:<10} | "
+                f"{info['records_with_inline_provenance']:<10} | {info['records_with_lineage_ledger']:<10} | "
+                f"{info['records_without_lineage_ledger']:<13}"
+            )
+
         return 0
 
     if args.integration_report:
         from src.data.cross_source_reconciler import CrossSourceReconciler
         from src.data.quality_framework import DataQualityEvaluator
-        from src.data.data_lineage import DataLineageTracker
 
         reconciler = CrossSourceReconciler()
         evaluator = DataQualityEvaluator()
-        tracker = DataLineageTracker()
 
         print("\nGenerating Complete PACE 1.0 Cross-Source Integration & Reconciliation Report...")
         recon_report = reconciler.execute_full_reconciliation(target_seasons=[2024])
         scorecards = evaluator.execute_quality_evaluation()
-        lineage_summary = tracker.get_provenance_summary()
+        lineage_summary = reconciler.lineage.get_provenance_summary()
 
         print("\n" + recon_report.get_summary_text())
 

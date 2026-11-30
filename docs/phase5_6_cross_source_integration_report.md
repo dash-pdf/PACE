@@ -1,5 +1,8 @@
 # PACE 1.0 — Stage 5.6: Cross-Source Integration & Data Reconciliation Report
 
+> [!NOTE]
+> **Post-Commit Audit & Corrections Applied:** A targeted audit of commit `4151012` corrected five accounting and consistency issues (five-source lineage ledger expansion to 5,187 records, mutually exclusive 16+1+1+2=20 TUM circuit classifications, removal of `lap_timing` self-comparison, explicit separation of coverage vs. agreement for Jolpica 2024 `race_results` [6.26% coverage / 100% agreement], and removal of hardcoded magic percentages in `quality_framework.py`). See [`docs/phase5_6_audit_correction_report.md`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/docs/phase5_6_audit_correction_report.md) for the authoritative audited figures (172/172 repository tests passing).
+
 ## Executive Summary
 
 Stage 5.6 establishes a unified, traceable, and statistically sound data integration layer for PACE (Predictive Analytics for Competitive Evaluation), synthesizing all five external data providers:

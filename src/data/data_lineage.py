@@ -44,7 +44,7 @@ class DataLineageTracker:
             try:
                 table = pq.read_table(self._lineage_file)
                 df = table.to_pandas()
-                for _, row in df.iterrows():
+                for row in df.to_dict("records"):
                     rec = DataLineageRecord(
                         canonical_record_id=str(row.get("canonical_record_id", "")),
                         domain=str(row.get("domain", "")),
@@ -143,3 +143,112 @@ class DataLineageTracker:
             "domains": domain_counts,
             "outcomes": outcome_counts,
         }
+
+    def record_lineage_batch(self, records: List[DataLineageRecord]) -> int:
+        """Idempotently record a batch of DataLineageRecord entries into the ledger."""
+        for rec in records:
+            self._ledger[rec.canonical_record_id] = rec
+        return len(records)
+
+    @staticmethod
+    def _classify_provider(source_api_val: str, rel_path: str) -> str:
+        """Map a source_api string or file path to one of the five canonical providers."""
+        s = (source_api_val or "").lower()
+        p = rel_path.lower()
+        if "jolpica" in s or p.startswith("jolpica/"):
+            return "jolpica"
+        if "fastf1" in s:
+            return "fastf1"
+        if "kaggle" in s:
+            return "kaggle"
+        if "openf1" in s or p.startswith("openf1/"):
+            return "openf1"
+        if "tum" in s or p.startswith("tum/"):
+            return "tum"
+        return "other"
+
+    def audit_five_source_provenance(self) -> Dict[str, Dict[str, Any]]:
+        """Audit actual datasets and records ingested vs lineage ledger coverage across all 5 providers."""
+        providers = ["fastf1", "kaggle", "jolpica", "openf1", "tum"]
+        audit: Dict[str, Dict[str, Any]] = {
+            p: {
+                "datasets_ingested": [],
+                "records_ingested": 0,
+                "records_with_inline_provenance": 0,
+                "records_with_lineage_ledger": 0,
+                "records_without_lineage_ledger": 0,
+                "source_identifiers_retained": set(),
+                "transformations_recorded": set(),
+                "reconciliation_outcomes": {},
+            }
+            for p in providers
+        }
+
+        hist_dir = self.base_dir / "data" / "historical"
+        skip_files = {
+            "data_lineage.parquet",
+            "data_quality_scorecard.parquet",
+            "cross_source_discrepancies.parquet",
+            "unified_events.parquet",
+            "unified_sessions.parquet",
+        }
+
+        if hist_dir.exists():
+            for pf in sorted(hist_dir.rglob("*.parquet")):
+                rel = str(pf.relative_to(hist_dir))
+                if rel in skip_files:
+                    continue
+                try:
+                    table = pq.read_table(pf)
+                    cols = table.column_names
+                    n_rows = table.num_rows
+                    has_inline = ("source_api" in cols and "retrieved_at" in cols) or (
+                        rel == "tum/tum_circuits_summary.parquet" and "source_commit" in cols and "retrieved_at" in cols
+                    )
+                    if "source_api" in cols:
+                        vc = table.column("source_api").to_pandas().value_counts(dropna=False).to_dict()
+                        for src_val, cnt in vc.items():
+                            prov = self._classify_provider(str(src_val), rel)
+                            if prov in audit:
+                                if rel not in audit[prov]["datasets_ingested"]:
+                                    audit[prov]["datasets_ingested"].append(rel)
+                                audit[prov]["records_ingested"] += int(cnt)
+                                if has_inline:
+                                    audit[prov]["records_with_inline_provenance"] += int(cnt)
+                                audit[prov]["source_identifiers_retained"].add(str(src_val))
+                    elif rel.startswith("tum/"):
+                        prov = "tum"
+                        if rel not in audit[prov]["datasets_ingested"]:
+                            audit[prov]["datasets_ingested"].append(rel)
+                        audit[prov]["records_ingested"] += int(n_rows)
+                        if has_inline:
+                            audit[prov]["records_with_inline_provenance"] += int(n_rows)
+                        audit[prov]["source_identifiers_retained"].add("tum.ftm (source_commit)")
+                except Exception as e:
+                    logger.warning(f"Failed auditing {rel}: {e}")
+
+        # Count lineage ledger entries per provider
+        for rec in self._ledger.values():
+            prov = self._classify_provider(rec.source_api, rec.domain)
+            if prov in audit:
+                audit[prov]["records_with_lineage_ledger"] += 1
+                audit[prov]["transformations_recorded"].add(rec.transformation_pipeline)
+                outc = rec.reconciliation_outcome
+                audit[prov]["reconciliation_outcomes"][outc] = (
+                    audit[prov]["reconciliation_outcomes"].get(outc, 0) + 1
+                )
+
+        # Compute missing counts & convert sets to sorted lists
+        for prov, d in audit.items():
+            d["records_without_lineage_ledger"] = max(
+                0, d["records_ingested"] - d["records_with_lineage_ledger"]
+            )
+            d["source_identifiers_retained"] = sorted(list(d["source_identifiers_retained"]))
+            d["transformations_recorded"] = sorted(list(d["transformations_recorded"]))
+
+        return audit
+
+    def detect_missing_lineage(self) -> Dict[str, int]:
+        """Return count of ingested records lacking a corresponding lineage ledger entry per provider."""
+        audit = self.audit_five_source_provenance()
+        return {prov: info["records_without_lineage_ledger"] for prov, info in audit.items()}

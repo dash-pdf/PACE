@@ -373,7 +373,7 @@ def test_data_lineage_tracker_idempotency(tmp_path):
 def test_data_quality_framework_scorecards(evaluator):
     """Verify that scorecards compute orthogonal quality metrics across all sources."""
     scorecards = evaluator.execute_quality_evaluation()
-    assert len(scorecards) == 5
+    assert len(scorecards) == 6
 
     sources = {s.source_name: s for s in scorecards}
     assert "kaggle" in sources
@@ -407,3 +407,134 @@ def test_unified_arrow_schemas():
     assert "discrepancy_type" in CROSS_SOURCE_RECONCILIATION_SCHEMA.names
     assert "completeness_pct" in DATA_QUALITY_SCORECARD_SCHEMA.names
     assert "reconciliation_outcome" in DATA_LINEAGE_SCHEMA.names
+
+
+# ---------------------------------------------------------------------------
+# 11. Stage 5.6 Audit Regression Tests
+# ---------------------------------------------------------------------------
+
+def test_five_source_lineage_accounting_and_idempotency(reconciler):
+    """Verify all 5 providers have genuine lineage entries and repeated runs are idempotent."""
+    reconciler.execute_full_reconciliation(target_seasons=[2024])
+    count_run1 = len(reconciler.lineage._ledger)
+    audit = reconciler.lineage.audit_five_source_provenance()
+
+    for prov in ["fastf1", "kaggle", "jolpica", "openf1", "tum"]:
+        assert audit[prov]["records_ingested"] > 0
+        assert audit[prov]["records_with_lineage_ledger"] > 0
+        assert len(audit[prov]["datasets_ingested"]) > 0
+
+    # Re-run full reconciliation to verify idempotency
+    reconciler.execute_full_reconciliation(target_seasons=[2024])
+    count_run2 = len(reconciler.lineage._ledger)
+    assert count_run1 == count_run2
+
+
+def test_missing_lineage_detection(tmp_path):
+    """Verify detect_missing_lineage identifies ingested records lacking ledger entries."""
+    tracker = DataLineageTracker(base_dir=tmp_path)
+    missing = tracker.detect_missing_lineage()
+    assert isinstance(missing, dict)
+    assert set(missing.keys()) == {"fastf1", "kaggle", "jolpica", "openf1", "tum"}
+
+
+def test_tum_classification_count_consistency_and_catalunya(reconciler):
+    """Verify TUM classifications are mutually exclusive, sum to 20, and classify Catalunya accurately."""
+    s_geo = reconciler.reconcile_circuit_geometry(season=2024)
+    df_table = reconciler.get_tum_circuit_table(season=2024)
+
+    assert len(df_table) == 20
+    counts = df_table["classification"].value_counts().to_dict()
+    assert counts.get("VALID_MATCH", 0) == 16
+    assert counts.get("RECONFIGURED_LAYOUT_WITHIN_LENGTH_TOL", 0) == 1
+    assert counts.get("RECONFIGURED_LAYOUT_MINOR_DELTA", 0) == 1
+    assert counts.get("RECONFIGURED_LAYOUT_MAJOR_DELTA", 0) == 2
+    assert sum(counts.values()) == s_geo.overlap_count == 20
+
+    # Verify Catalunya specifically
+    cat = df_table[df_table["canonical_circuit_id"] == "catalunya"].iloc[0]
+    assert cat["abs_diff_m"] < 15.0
+    assert cat["classification"] == "RECONFIGURED_LAYOUT_WITHIN_LENGTH_TOL"
+    assert "> 50" not in cat["reason"]
+
+    # Ensure discrepancy record for Catalunya does NOT say '> 50m'
+    cat_discs = [d for d in s_geo.conflicts_detected if d.entity_id == "circuit:catalunya"]
+    assert len(cat_discs) == 1
+    assert "> 50m" not in cat_discs[0].selection_reason
+
+
+def test_incomplete_source_coverage_vs_agreement(reconciler):
+    """Verify coverage_pct and agreement_pct are separated and incomplete coverage is flagged."""
+    s_rr = reconciler.reconcile_race_results(season=2024)
+    assert s_rr.expected_records == 479
+    assert s_rr.overlap_count == 30
+    assert s_rr.coverage_status == "INCOMPLETE_COVERAGE"
+    assert s_rr.coverage_pct == pytest.approx(30 / 479 * 100.0, abs=0.05)
+    assert s_rr.agreement_pct == 100.0
+
+    # FastF1 vs OpenF1 lap timing has no OpenF1 race laps cached on disk
+    s_tim = reconciler.reconcile_lap_timing(session_key=7953, season=2023)
+    assert s_tim.overlap_count == 0
+    assert s_tim.coverage_status == "UNAVAILABLE_FOR_OVERLAP"
+    assert s_tim.coverage_pct == 0.0
+    assert s_tim.agreement_pct is None
+
+
+def test_jolpica_pagination_merges_split_races(tmp_path):
+    """Verify JolpicaClient._paginate_races_endpoint merges a Grand Prix split across page boundaries."""
+    from unittest.mock import MagicMock
+    from src.data.jolpica_client import JolpicaClient, JolpicaConfig
+
+    client = JolpicaClient(JolpicaConfig(cache_dir=tmp_path / "cache"))
+    page1 = {
+        "MRData": {
+            "total": "4",
+            "RaceTable": {
+                "Races": [
+                    {"season": "2024", "round": "1", "Results": [{"position": "1"}, {"position": "2"}]},
+                    {"season": "2024", "round": "2", "Results": [{"position": "1"}]},
+                ]
+            },
+        }
+    }
+    page2 = {
+        "MRData": {
+            "total": "4",
+            "RaceTable": {
+                "Races": [
+                    {"season": "2024", "round": "2", "Results": [{"position": "2"}]},
+                ]
+            },
+        }
+    }
+    client.request_endpoint = MagicMock(side_effect=[page1, page2])
+    races = client._paginate_races_endpoint("2024/results", result_key="Results", page_size=3)
+    assert len(races) == 2
+    assert len(races[0]["Results"]) == 2
+    assert len(races[1]["Results"]) == 2
+    assert client.request_endpoint.call_count == 2
+
+
+def test_quality_scorecard_denominators_and_honest_coverage(evaluator):
+    """Verify quality framework computes genuine denominators and avoids fabricated 100%/98.5%/95% scores."""
+    scorecards = evaluator.execute_quality_evaluation()
+    by_key = {(s.source_name, s.dataset_category): s for s in scorecards}
+
+    # Kaggle race_results excludes FastF1's 560 rows -> 27,027 rows
+    k_rr = by_key[("kaggle", "race_results")]
+    assert k_rr.records_evaluated == 27027
+    assert k_rr.reconciliation_coverage_pct < 1.0  # Not fabricated 100%
+
+    # Jolpica race_results reflects 30/479 = 6.26% season coverage
+    j_rr = by_key[("jolpica", "race_results")]
+    assert j_rr.records_evaluated == 30
+    assert j_rr.reconciliation_coverage_pct == pytest.approx(30 / 479 * 100.0, abs=0.05)
+
+    # FastF1 lap_timing & OpenF1 intervals honestly report 0% reconciliation coverage without comparator files
+    assert by_key[("fastf1", "lap_timing")].reconciliation_coverage_pct == 0.0
+    assert by_key[("openf1", "intervals")].reconciliation_coverage_pct == 0.0
+
+    # Audit details populated with rules and denominators
+    assert ("kaggle", "race_results") in evaluator.audit_details
+    assert evaluator.audit_details[("openf1", "intervals")].validation_scope == "SINGLE_SESSION_SAMPLE"
+
