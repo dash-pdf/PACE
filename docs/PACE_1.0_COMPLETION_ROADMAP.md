@@ -257,10 +257,10 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 - **Expected Deliverables:** `src/reporting/generator.py`, updated `main.py`, `tests/test_reporting.py`.
 - **Criticality:** **CRITICAL** (Required for Universal Prediction).
 
-#### Stage 6.4: Optional Telemetry Extraction, Clean-Air Filtering & Circuit-Specific Profiles
+#### Stage 6.4: Optional Telemetry Extraction, Clean-Air Filtering & Circuit-Specific Profiles [COMPLETED]
 - **Objective:** Extract high-resolution telemetry (`src/analytics/telemetry.py`), refine clean-air teammate filtering in `src/features/dpi.py`, and maintain optional circuit-specific calibration profiles (preserving existing Las Vegas Strip calibration work alongside other distinct venues).
 - **Existing Components to Reuse:** `src/data/fastf1_collector.py`, `src/features/dpi.py`, `src/simulation/traffic.py`, `src/simulation/tyres.py`.
-- **Expected Deliverables:** `src/analytics/telemetry.py`, hardened `src/features/dpi.py`, optional circuit calibration profiles.
+- **Expected Deliverables:** `src/analytics/telemetry.py`, hardened `src/features/dpi.py`, `src/simulation/circuit_profiles.py`, `tests/test_telemetry_stage6_4.py`.
 - **Criticality:** Medium (Optional Enhancement).
 
 ---
@@ -296,8 +296,8 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 | **6.1** | Universal Temporal Cutoff, Leak Fixes & Coverage Auditor | **COMPLETE** | **YES** | `src/features/cutoff.py`, `pipeline.py`, `event_availability.py` |
 | **6.2** | Walk-Forward Backtester Hardening (H1/H2/H3) & `REQ-H5` Tests | **COMPLETE** | **YES** | `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`, `tests/test_walk_forward_backtest.py` |
 | **6.3** | Generalized Production Reporting & Universal CLI | **COMPLETE** | **YES** | `src/reporting/generator.py`, `main.py`, `tests/test_reporting.py` |
-| **6.4** | Optional Telemetry, Clean-Air DPI & Circuit Profiles (incl. Vegas) | Optional | No | `src/analytics/telemetry.py`, circuit profiles |
-| **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | Parallel / Medium | No | `src/championship/` |
+| **6.4** | Optional Telemetry, Clean-Air DPI & Circuit Profiles (incl. Vegas) | **COMPLETE** | No | `src/analytics/telemetry.py`, `src/features/dpi.py`, `src/simulation/circuit_profiles.py` |
+| **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | **NEXT (High)** | No | `src/championship/` |
 | **8.1** | Multi-Season E2E Verification & PACE 1.0 Release Freeze (`v1.0.0`) | **Final Gate** | **YES** | Multi-season verified predictions, `v1.0.0` |
 
 ---

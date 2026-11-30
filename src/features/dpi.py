@@ -249,9 +249,83 @@ def calculate_teammate_qualifying_deltas(
     return pd.DataFrame(records)
 
 
+def filter_clean_air_laps(
+    laps_df: Optional[pd.DataFrame],
+    gap_threshold_ms: float = 1500.0,
+    outlier_ratio: float = 1.15,
+) -> pd.DataFrame:
+    """Filter race laps to clean-air representative laps without fabricating data.
+
+    Excludes:
+    - Lap 1 (standing start & Turn 1 congestion).
+    - Non-positive/missing lap times and pit/SC outlier laps (> outlier_ratio * driver event median).
+    - Traffic-confounded laps when `gap_to_ahead_ms` is present and < gap_threshold_ms.
+    """
+    if laps_df is None or laps_df.empty or "lap_time_ms" not in laps_df.columns:
+        return pd.DataFrame()
+
+    df = laps_df.copy()
+    df = df[df["lap_time_ms"].notna() & (df["lap_time_ms"] > 0)]
+    if "lap_number" in df.columns:
+        df = df[df["lap_number"] > 1]
+    if "is_pit_out_lap" in df.columns:
+        df = df[~df["is_pit_out_lap"].fillna(False).astype(bool)]
+    if "gap_to_ahead_ms" in df.columns:
+        df = df[df["gap_to_ahead_ms"].isna() | (df["gap_to_ahead_ms"] >= gap_threshold_ms)]
+
+    if df.empty:
+        return df
+
+    group_keys = [c for c in ("season", "round", "driver_id") if c in df.columns]
+    if group_keys:
+        medians = df.groupby(group_keys)["lap_time_ms"].transform("median")
+        df = df[df["lap_time_ms"] <= medians * outlier_ratio]
+
+    return df
+
+
+def compute_clean_air_teammate_pace(
+    clean_laps: pd.DataFrame,
+    season: int,
+    round_num: int,
+    driver_a: str,
+    driver_b: str,
+) -> Tuple[float, int, bool]:
+    """Compute clean-air median pace delta (%) between two teammates on shared lap numbers.
+
+    Returns:
+        (delta_pct_a_vs_b, shared_clean_laps, is_available)
+        Negative delta_pct_a_vs_b means driver_a was faster in clean air.
+    """
+    if clean_laps is None or clean_laps.empty:
+        return np.nan, 0, False
+    req = {"season", "round", "driver_id", "lap_number", "lap_time_ms"}
+    if not req.issubset(clean_laps.columns):
+        return np.nan, 0, False
+
+    ev = clean_laps[(clean_laps["season"] == season) & (clean_laps["round"] == round_num)]
+    if ev.empty:
+        return np.nan, 0, False
+
+    la = ev[ev["driver_id"] == driver_a][["lap_number", "lap_time_ms"]].rename(columns={"lap_time_ms": "t_a"})
+    lb = ev[ev["driver_id"] == driver_b][["lap_number", "lap_time_ms"]].rename(columns={"lap_time_ms": "t_b"})
+    paired = pd.merge(la, lb, on="lap_number", how="inner")
+    if len(paired) < 2:
+        return np.nan, int(len(paired)), False
+
+    med_a = float(paired["t_a"].median())
+    med_b = float(paired["t_b"].median())
+    denom = min(med_a, med_b)
+    if denom <= 0:
+        return np.nan, int(len(paired)), False
+
+    return float((med_a - med_b) / denom), int(len(paired)), True
+
+
 def calculate_teammate_race_deltas(
     race_results_df: pd.DataFrame,
     laps_df: Optional[pd.DataFrame] = None,
+    gap_threshold_ms: float = 1500.0,
 ) -> pd.DataFrame:
     """Calculate teammate race deltas with incident, collision, and clean-air controls.
     
@@ -261,7 +335,9 @@ def calculate_teammate_race_deltas(
     
     If a driver suffers an unforced crash/collision, they are scored with a loss (0.0).
     If a driver suffers an asymmetric mechanical failure, the comparison is flagged as confounded.
+    When `laps_df` is supplied, also computes clean-air teammate pace deltas on shared laps.
     """
+    clean_laps = filter_clean_air_laps(laps_df, gap_threshold_ms=gap_threshold_ms)
     records = []
     grouped = race_results_df.groupby(["season", "round", "constructor_id"])
 
@@ -311,6 +387,11 @@ def calculate_teammate_race_deltas(
             h2h_1, h2h_2 = 0.5, 0.5
             pos_delta1, pos_delta2 = 0, 0
 
+        ca_delta_1, ca_laps, ca_avail = compute_clean_air_teammate_pace(
+            clean_laps, int(season), int(rnd), str(d1["driver_id"]), str(d2["driver_id"])
+        )
+        ca_delta_2 = -ca_delta_1 if (ca_avail and not np.isnan(ca_delta_1)) else np.nan
+
         records.append({
             "season": season,
             "round": rnd,
@@ -320,6 +401,9 @@ def calculate_teammate_race_deltas(
             "h2h_race_win": h2h_1,
             "race_pos_delta": pos_delta1,
             "is_confounded": confounded,
+            "clean_air_pace_delta_pct": ca_delta_1,
+            "clean_air_laps_count": ca_laps,
+            "clean_air_available": ca_avail,
         })
         records.append({
             "season": season,
@@ -330,6 +414,9 @@ def calculate_teammate_race_deltas(
             "h2h_race_win": h2h_2,
             "race_pos_delta": pos_delta2,
             "is_confounded": confounded,
+            "clean_air_pace_delta_pct": ca_delta_2,
+            "clean_air_laps_count": ca_laps,
+            "clean_air_available": ca_avail,
         })
 
     return pd.DataFrame(records)
