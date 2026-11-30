@@ -152,7 +152,7 @@ class FeatureAblationStudy:
             # Positive delta means Full model was better (Ablation degraded performance -> Group is valuable)
             # Negative delta means Ablation improved performance (Group was hurting or noisy)
             delta_mae = mean_mae - full_mae
-            pct_delta = (delta_mae / full_mae) * 100.0
+            pct_delta = (delta_mae / full_mae) * 100.0 if full_mae > 0.0 else 0.0
 
             # Pruning recommendation
             if config_name == "Full_Model":

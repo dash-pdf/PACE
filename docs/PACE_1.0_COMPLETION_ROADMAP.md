@@ -238,14 +238,14 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 - **Expected Deliverables:** `src/features/cutoff.py`, `src/data/event_availability.py`, hardened `src/features/pipeline.py`, temporal leakage unit tests (`tests/test_temporal_isolation.py`).
 - **Criticality:** **CRITICAL** (Required for Universal Prediction).
 
-#### Stage 6.2: Chronological Walk-Forward Backtester Hardening (H1, H2, H3)
+#### Stage 6.2: Chronological Walk-Forward Backtester Hardening (H1, H2, H3) [COMPLETED]
 - **Objective:** Upgrade `WalkForwardBacktester` to evaluate `H1`, `H2`, and `H3` separately across multiple seasons and circuits with strict post-prediction outcome attachment.
 - **Existing Components to Reuse:** `src/evaluation/backtest.py`, `src/evaluation/ablation.py`, `src/evaluation/explainability.py`.
 - **Required Modifications & New Components:**
-  - Attach actual race outcomes strictly *after* prediction generation.
-  - Support multi-season chronological evaluation with Sprint-weekend awareness and era-accurate circuit layouts.
-  - Add missing unit test coverage for `ablation.py` and `explainability.py` (`REQ-H5`).
-- **Expected Deliverables:** Hardened `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`.
+  - Attach actual race outcomes strictly *after* prediction generation (`compile_event_bundle` + `attach_target_outcomes`).
+  - Support multi-season chronological evaluation (`run_multi_horizon_backtest`) with Sprint-weekend awareness, era-accurate circuit layouts, `random_seed`, and explicit `skipped_events` / `limitations` tracking.
+  - Add missing unit test coverage for `ablation.py` and `explainability.py` (`REQ-H5`), plus `tests/test_walk_forward_backtest.py`.
+- **Expected Deliverables:** Hardened `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`, `tests/test_walk_forward_backtest.py`.
 - **Criticality:** **CRITICAL** (Required for Universal Prediction).
 
 #### Stage 6.3: Generalized Production Reporting Engine & Universal CLI
@@ -293,9 +293,9 @@ Stages 6.4 (Optional Telemetry & Circuit-Specific Profiles), 7.1–7.3 (Champion
 | Stage ID | Stage Title | Status / Priority | Critical for Universal PACE 1.0 | Target Output |
 | :---: | :--- | :---: | :---: | :--- |
 | **5.1–5.6** | Phase 5 Multi-Source Data & Reconciliation Foundation | **COMPLETE** | **YES (Foundation)** | `src/data/`, 172 passing tests |
-| **6.1** | Universal Temporal Cutoff, Leak Fixes & Coverage Auditor | **NEXT (Critical)** | **YES** | `src/features/cutoff.py`, `pipeline.py`, `event_availability.py` |
-| **6.2** | Walk-Forward Backtester Hardening (H1/H2/H3) & `REQ-H5` Tests | **Critical** | **YES** | `src/evaluation/backtest.py`, `tests/test_ablation.py`, `test_explainability.py` |
-| **6.3** | Generalized Production Reporting & Universal CLI | **Critical** | **YES** | `src/reporting/generator.py`, `main.py` |
+| **6.1** | Universal Temporal Cutoff, Leak Fixes & Coverage Auditor | **COMPLETE** | **YES** | `src/features/cutoff.py`, `pipeline.py`, `event_availability.py` |
+| **6.2** | Walk-Forward Backtester Hardening (H1/H2/H3) & `REQ-H5` Tests | **COMPLETE** | **YES** | `src/evaluation/backtest.py`, `tests/test_ablation.py`, `tests/test_explainability.py`, `tests/test_walk_forward_backtest.py` |
+| **6.3** | Generalized Production Reporting & Universal CLI | **NEXT (Critical)** | **YES** | `src/reporting/generator.py`, `main.py` |
 | **6.4** | Optional Telemetry, Clean-Air DPI & Circuit Profiles (incl. Vegas) | Optional | No | `src/analytics/telemetry.py`, circuit profiles |
 | **7.1–7.2** | Championship Tiebreakers & Monte Carlo Title Forecaster | Parallel / Medium | No | `src/championship/` |
 | **8.1** | Multi-Season E2E Verification & PACE 1.0 Release Freeze (`v1.0.0`) | **Final Gate** | **YES** | Multi-season verified predictions, `v1.0.0` |

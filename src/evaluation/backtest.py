@@ -12,6 +12,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from src.data.event_availability import EventSupportStatus
+from src.features.cutoff import resolve_prediction_cutoff
 from src.features.pipeline import FeaturePipeline
 from src.models.baselines import (
     GridOrderBaseline,
@@ -78,13 +80,17 @@ class WalkForwardBacktester:
         include_monte_carlo: bool = True,
         mc_simulations: int = 150,
         n_jobs: int = 1,
+        random_seed: int = 42,
     ):
         self.pipeline = pipeline
         self.min_train_events = min_train_events
-        self.horizon = horizon
+        self.horizon = horizon.upper().strip()
+        if self.horizon not in {"H1", "H2", "H3"}:
+            raise ValueError(f"Unsupported horizon '{horizon}'. Must be H1, H2, or H3.")
         self.include_monte_carlo = include_monte_carlo
         self.mc_simulations = mc_simulations
         self.n_jobs = n_jobs
+        self.random_seed = random_seed
 
         self.feature_columns = [
             "dpi_rating",
@@ -182,39 +188,37 @@ class WalkForwardBacktester:
         champ_baseline = ChampionshipStandingsBaseline()
         team_baseline = RollingConstructorBaseline()
 
+        evaluated_events: List[Dict[str, object]] = []
+        skipped_events: List[Dict[str, object]] = []
+
         for idx, (season, round_num) in enumerate(eval_events):
-            test_df = get_event_features(season, round_num)
-            if test_df.empty or len(test_df) < 10:
+            # 1. Construct strict prediction cutoff & outcome-free test bundle
+            cutoff = resolve_prediction_cutoff(
+                season=season,
+                round_num=round_num,
+                horizon=self.horizon,
+                sessions_df=self.pipeline.sessions_df,
+            )
+            test_bundle = self.pipeline.compile_event_bundle(
+                season=season,
+                round_num=round_num,
+                horizon=self.horizon,
+                cutoff=cutoff,
+            )
+            if test_bundle.availability.status in {
+                EventSupportStatus.UNSUPPORTED_EVENT,
+                EventSupportStatus.INSUFFICIENT_DATA,
+            } or len(test_bundle.X) < 10:
+                skipped_events.append({
+                    "season": season,
+                    "round": round_num,
+                    "status": test_bundle.availability.status.value,
+                    "reason": test_bundle.availability.notes,
+                })
                 continue
 
-            actual_pos = test_df["finish_position"].values
-
-            # 1. Evaluate Tier 1 Baselines
-            # Grid baseline
-            pred_grid = grid_baseline.predict(test_df)
-            model_race_metrics["Baseline_GridOrder"].append(
-                _evaluate_point_model_race(pred_grid, test_df)
-            )
-
-            # Prior season results for championship baseline
-            prior_season_rr = self.pipeline.race_results[
-                (self.pipeline.race_results["season"] == season) &
-                (self.pipeline.race_results["round"] < round_num)
-            ]
-            pred_champ = champ_baseline.predict_with_history(test_df, prior_season_rr)
-            model_race_metrics["Baseline_Championship"].append(
-                _evaluate_point_model_race(pred_champ, test_df)
-            )
-
-            # Rolling constructor baseline
-            prior_all_rr = self.pipeline.race_results[
-                (self.pipeline.race_results["season"] < season) |
-                ((self.pipeline.race_results["season"] == season) & (self.pipeline.race_results["round"] < round_num))
-            ]
-            pred_team = team_baseline.predict_with_history(test_df, prior_all_rr)
-            model_race_metrics["Baseline_RollingConstructor"].append(
-                _evaluate_point_model_race(pred_team, test_df)
-            )
+            # Build strictly outcome-free inference frame (zero target labels)
+            test_features_df = pd.concat([test_bundle.metadata, test_bundle.X], axis=1)
 
             # 2. Build training set strictly prior to this test event
             prior_events = [
@@ -231,59 +235,57 @@ class WalkForwardBacktester:
                     groups.append(len(tr_feat))
 
             if not train_dfs:
+                skipped_events.append({
+                    "season": season,
+                    "round": round_num,
+                    "status": "INSUFFICIENT_PRIOR_TRAINING",
+                    "reason": "No viable prior training events (>=10 drivers) before target event.",
+                })
                 continue
 
             train_df = pd.concat(train_dfs, ignore_index=True)
             X_train = train_df[self.feature_columns].fillna(0.0)
             y_train = train_df["target_rank"].values
+            X_test = test_bundle.X[self.feature_columns].fillna(0.0)
 
-            X_test = test_df[self.feature_columns].fillna(0.0)
+            # 3. Generate ALL predictions BEFORE attaching target outcomes
+            pred_grid = grid_baseline.predict(test_features_df)
 
-            # 3. Evaluate Tier 2 Models
-            # Ridge
+            prior_season_rr = self.pipeline.race_results[
+                (self.pipeline.race_results["season"] == season) &
+                (self.pipeline.race_results["round"] < round_num)
+            ]
+            pred_champ = champ_baseline.predict_with_history(test_features_df, prior_season_rr)
+
+            prior_all_rr = self.pipeline.race_results[
+                (self.pipeline.race_results["season"] < season) |
+                ((self.pipeline.race_results["season"] == season) & (self.pipeline.race_results["round"] < round_num))
+            ]
+            pred_team = team_baseline.predict_with_history(test_features_df, prior_all_rr)
+
             ridge = RidgePositionRegressor(alpha=10.0).fit(X_train, y_train)
             pred_ridge = ridge.predict(X_test)
-            model_race_metrics["Statistical_Ridge"].append(
-                _evaluate_point_model_race(pred_ridge, test_df)
-            )
 
-            # Ordinal Logistic
             try:
                 ord_log = OrdinalLogisticModel(C=1.0).fit(X_train, y_train)
                 pred_ord = ord_log.predict(X_test)
             except Exception:
                 pred_ord = pred_ridge
-            model_race_metrics["Statistical_OrdinalLogistic"].append(
-                _evaluate_point_model_race(pred_ord, test_df)
-            )
 
-            # 4. Evaluate Tier 3 LMM
             lmm = HierarchicalLMMRanker().fit(train_df)
-            pred_lmm = lmm.predict(test_df)
-            model_race_metrics["Statistical_HierarchicalLMM"].append(
-                _evaluate_point_model_race(pred_lmm, test_df)
-            )
+            pred_lmm = lmm.predict(test_features_df)
 
-            # 5. Evaluate Tier 4 XGBoost Models
-            # Pairwise
-            xgb_pair = XGBoostPairwiseRanker(n_estimators=60, max_depth=3, learning_rate=0.08)
+            xgb_pair = XGBoostPairwiseRanker(n_estimators=60, max_depth=3, learning_rate=0.08, random_state=self.random_seed)
             xgb_pair.fit(X_train, y_train, groups=groups)
             pred_pair = xgb_pair.predict(X_test)
-            model_race_metrics["ML_XGBoost_Pairwise"].append(
-                _evaluate_point_model_race(pred_pair, test_df)
-            )
 
-            # Listwise LambdaMART
-            xgb_lambda = XGBoostLambdaMARTRanker(n_estimators=60, max_depth=3, learning_rate=0.08)
+            xgb_lambda = XGBoostLambdaMARTRanker(n_estimators=60, max_depth=3, learning_rate=0.08, random_state=self.random_seed)
             xgb_lambda.fit(X_train, y_train, groups=groups)
             pred_lambda = xgb_lambda.predict(X_test)
-            model_race_metrics["ML_XGBoost_LambdaMART"].append(
-                _evaluate_point_model_race(pred_lambda, test_df)
-            )
 
-            # 6. Evaluate PACE Monte Carlo Stochastic Simulator
+            mc_res = None
             if self.include_monte_carlo:
-                test_sim_df = test_df.copy()
+                test_sim_df = test_features_df.copy()
                 test_sim_df["predicted_utility"] = -pred_lambda
 
                 circuit_id = str(test_sim_df["circuit_id"].iloc[0]) if "circuit_id" in test_sim_df.columns else "albert_park"
@@ -300,14 +302,50 @@ class WalkForwardBacktester:
                     circuit_length_km=circuit_len,
                     base_lap_time=base_time,
                     tyre_stress_level=stress,
-                    random_seed=42 + idx,
+                    random_seed=self.random_seed + idx,
                 )
 
-                mc_pred_ranks = np.array([mc_res.expected_position[d] for d in test_df["driver_id"]])
+            # 4. Attach actual target outcomes strictly AFTER prediction generation
+            self.pipeline.attach_target_outcomes(test_bundle)
+            valid_mask = test_bundle.y["finish_position"].notna().values
+            if valid_mask.sum() < 10:
+                skipped_events.append({
+                    "season": season,
+                    "round": round_num,
+                    "status": "NO_OBSERVED_OUTCOMES",
+                    "reason": f"Only {int(valid_mask.sum())} drivers have observed target race outcomes.",
+                })
+                continue
+
+            test_eval_df = pd.concat([test_features_df, test_bundle.y], axis=1).loc[valid_mask].reset_index(drop=True)
+            actual_pos = test_eval_df["finish_position"].values
+
+            model_race_metrics["Baseline_GridOrder"].append(_evaluate_point_model_race(pred_grid[valid_mask], test_eval_df))
+            model_race_metrics["Baseline_Championship"].append(_evaluate_point_model_race(pred_champ[valid_mask], test_eval_df))
+            model_race_metrics["Baseline_RollingConstructor"].append(_evaluate_point_model_race(pred_team[valid_mask], test_eval_df))
+            model_race_metrics["Statistical_Ridge"].append(_evaluate_point_model_race(pred_ridge[valid_mask], test_eval_df))
+            model_race_metrics["Statistical_OrdinalLogistic"].append(_evaluate_point_model_race(pred_ord[valid_mask], test_eval_df))
+            model_race_metrics["Statistical_HierarchicalLMM"].append(_evaluate_point_model_race(pred_lmm[valid_mask], test_eval_df))
+            model_race_metrics["ML_XGBoost_Pairwise"].append(_evaluate_point_model_race(pred_pair[valid_mask], test_eval_df))
+            model_race_metrics["ML_XGBoost_LambdaMART"].append(_evaluate_point_model_race(pred_lambda[valid_mask], test_eval_df))
+
+            if mc_res is not None:
+                mc_pred_ranks = np.array([mc_res.expected_position[d] for d in test_eval_df["driver_id"]])
                 mc_eval = evaluate_race_predictions(mc_pred_ranks, actual_pos)
-                calib = ProbabilityCalibrationEvaluator.evaluate_monte_carlo_race(test_df, mc_res)
+                calib = ProbabilityCalibrationEvaluator.evaluate_monte_carlo_race(test_eval_df, mc_res)
                 mc_eval.update(calib)
                 model_race_metrics["PACE_MonteCarlo_Simulation"].append(mc_eval)
+
+            evaluated_events.append({
+                "season": season,
+                "round": round_num,
+                "circuit_id": str(test_bundle.metadata["circuit_id"].iloc[0]),
+                "layout_id": str(test_bundle.metadata["layout_id"].iloc[0]),
+                "horizon": self.horizon,
+                "isolation_mode": cutoff.isolation_mode.value,
+                "availability_status": test_bundle.availability.status.value,
+                "participant_coverage_status": str(test_bundle.metadata["participant_coverage_status"].iloc[0]),
+            })
 
         # 6. Aggregate Summary Table
         summary_rows = []
@@ -389,8 +427,38 @@ class WalkForwardBacktester:
                 "statistically_significant_p05": bool(p_mc_lambda < 0.05),
             }
 
+        limitations = [
+            "Historical replays use EVENT_TIME_ONLY isolation where pre-race publication snapshots are unavailable.",
+            f"Skipped {len(skipped_events)} candidate events due to insufficient prior history or missing outcomes.",
+        ]
+
         return {
             "summary_df": summary_df,
             "significance": significance,
             "raw_metrics": model_race_metrics,
+            "evaluated_events": evaluated_events,
+            "skipped_events": skipped_events,
+            "horizon": self.horizon,
+            "random_seed": self.random_seed,
+            "limitations": limitations,
         }
+
+    def run_multi_horizon_backtest(
+        self,
+        horizons: Tuple[str, ...] = ("H1", "H2", "H3"),
+        test_events: Optional[List[Tuple[int, int]]] = None,
+        max_events: Optional[int] = None,
+    ) -> Dict[str, Dict[str, object]]:
+        """Execute walk-forward backtest independently across H1, H2, and H3 horizons."""
+        orig_horizon = self.horizon
+        results_by_horizon: Dict[str, Dict[str, object]] = {}
+        try:
+            for h in horizons:
+                self.horizon = h.upper().strip()
+                results_by_horizon[self.horizon] = self.run_backtest(
+                    test_events=test_events,
+                    max_events=max_events,
+                )
+        finally:
+            self.horizon = orig_horizon
+        return results_by_horizon
