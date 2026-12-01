@@ -94,7 +94,7 @@
 
 ## 8. Walk-Forward Backtesting, Calibration, Ablation & Explainability
 
-- **Status:** **Implemented** *(with `--run-models` CLI dispatch bug noted below)*.
+- **Status:** **Implemented**.
 - **Modules:** [`src/evaluation/backtest.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/backtest.py), [`src/evaluation/calibration.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/calibration.py), [`src/evaluation/metrics.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/metrics.py), [`src/evaluation/ablation.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/ablation.py), [`src/evaluation/explainability.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/explainability.py)
 - **Capabilities:**
   - `WalkForwardBacktester`: Chronological expanding-window evaluation across `H1`/`H2`/`H3` (`run_multi_horizon_backtest`), strict post-prediction outcome attachment, paired Wilcoxon signed-rank significance tests, and explicit `skipped_events` / `limitations` tracking.
@@ -135,7 +135,6 @@
 ## 12. Deferred, Partial, or Known Unavailable Capabilities in `v1.0.0`
 
 1. **Live In-Race Re-Evaluation Pipeline (`REQ-F2`):** **Not Implemented / Deferred post-1.0.** Mid-race re-entry from live OpenF1 state into `BaselineRaceSimulator` is not implemented.
-2. **CLI `--run-models` / `--backtest` Dispatch:** **Broken in `main.py` (`v1.0.0`).** The handler body (`main.py:1475-1507`) is unreachable because it sits after `return 0` in `--integration-report` without an `if args.run_models:` header. `WalkForwardBacktester` itself is complete and usable via Python.
-3. **`AS_KNOWN_AT_THE_TIME` Replay Snapshots:** Supported by `PredictionCutoff`, but historical replays default to `EVENT_TIME_ONLY` unless a verified publication-time snapshot is supplied.
-4. **Full-Season Practice Telemetry:** Local `historical_practice_laps.parquet` only covers Round 1 of 2023–2026.
-5. **Pre-2010 Dropped-Score Championship Rules:** `F1ScoringRules` covers historical points tables, but `MonteCarloChampionshipForecaster` does not model best-N-of-M dropped-score rules.
+2. **`AS_KNOWN_AT_THE_TIME` Replay Snapshots:** Supported by `PredictionCutoff`, but historical replays default to `EVENT_TIME_ONLY` unless a verified publication-time snapshot is supplied.
+3. **Full-Season Practice Telemetry:** Local `historical_practice_laps.parquet` only covers Round 1 of 2023–2026.
+4. **Pre-2010 Dropped-Score Championship Rules:** `F1ScoringRules` covers historical points tables, but `MonteCarloChampionshipForecaster` does not model best-N-of-M dropped-score rules.

@@ -648,37 +648,33 @@ def main() -> int:
     print("=" * 70)
 
     if args.status:
-        print("\nProject Component Status:")
-        print("  - Data Ingestion & Storage: [src/data] (Phase 2 Implemented)")
-        print("      * General Season Data (2023-2026)")
+        print("\nProject Component Status (PACE v1.0.0):")
+        print("  - Data Ingestion & Storage: [src/data] (Phase 2 & 5 Implemented)")
+        print("      * General Season Data (2023-2026 FastF1) & Kaggle Archive (1950-2026)")
         print("      * Driver-Circuit Historical Intelligence (Complete career appearances)")
-        print("      * Circuit Technical Characteristics & Regulation Eras")
-        print("  - Feature Engineering:      [src/features] (Phase 3 Implemented)")
-        print("      * Glicko-2 DPI & Teammate Confounder Controls")
+        print("      * Canonical Entity Registry, Jolpica, OpenF1 & TUM Racetrack Database (Stages 5.1-5.6)")
+        print("      * EventDataAuditor & Cross-Source Reconciliation / Quality / Lineage")
+        print("  - Feature & Telemetry Eng.: [src/features, src/analytics] (Phase 3 & 6 Implemented)")
+        print("      * Glicko-2 DPI & Clean-Air Teammate Confounder Controls")
         print("      * CPI Telemetry Decomposition & Latent Stint Degradation")
         print("      * Empirical Bayes Circuit Affinity & Temporal Hypotheses")
-        print("      * Leak-Free Feature Pipeline (H1, H2, H3 Horizons)")
+        print("      * PredictionCutoff & Leak-Free FeaturePipeline (H1, H2, H3 Horizons)")
+        print("      * High-Resolution TelemetryExtractor & Coverage Audits (Stage 6.4)")
         print("  - Performance Modelling:    [src/models] (Phase 3 Implemented)")
-        print("      * Tier 1 Baselines: Grid Order, Championship, Rolling Constructor")
-        print("      * Tier 2 Statistical: Ridge Regressor, Ordinal Logistic")
-        print("      * Tier 3 Hierarchical: Bayesian Linear Mixed-Effects (LMM)")
-        print("      * Tier 4 GBDT: XGBoost Pairwise & Listwise LambdaMART")
+        print("      * Tier 1-4: Baselines, Ridge, Ordinal Logistic, LMM, XGBoost Pairwise & LambdaMART")
         print("      * Complete Outcome Space: Calibrated DNF & Plackett-Luce Choice")
-        print("  - Model Evaluation:         [src/evaluation] (Phase 3 Implemented)")
-        print("      * Chronological Walk-Forward Backtester across 2023-2026")
-        print("      * Paired Wilcoxon Signed-Rank Significance Testing")
-        print("      * Additive Local Prediction Attribution Explainer")
-        print("  - Race Simulation:          [src/simulation] (Phase 4 Implemented)")
+        print("  - Model Evaluation:         [src/evaluation] (Phase 3 & 6.2 Implemented)")
+        print("      * Multi-Horizon WalkForwardBacktester (H1/H2/H3) & Wilcoxon Significance")
+        print("      * LOGO Feature Ablation & Local Additive Prediction Attribution Explainer")
+        print("  - Race Simulation:          [src/simulation] (Phase 4 & 6.4 Implemented)")
         print("      * Micro-sector gap tracking, tyre degradation & pit strategy")
         print("      * Safety Car, VSC, red flags, mechanical reliability & weather")
+        print("      * Reusable CircuitCalibrationProfiles (incl. Las Vegas Strip)")
         print("      * Full grid Monte Carlo probabilistic finishing position engine")
-        print("  - Multi-Source Intelligence:[src/data] (Phase 5 Active)")
-        print("      * Canonical Entity Registry (Stage 5.1 Implemented)")
-        print("      * Kaggle Historical 1950-2024 Integration (Stage 5.2 Implemented)")
-        print("      * Jolpica F1 API & Championship Analytics Engine (Stage 5.3 Implemented)")
-        print("      * OpenF1 Race Intelligence Integration (Stage 5.4 Implemented)")
-        print("      * TUM Racetrack Database Geometry & Trajectory Engine (Stage 5.5 Implemented)")
-        print("      * Cross-Source Integration & Data Reconciliation (Stage 5.6 Implemented)")
+        print("  - Reporting & Championship: [src/reporting, src/championship] (Phase 6.3 & 7 Implemented)")
+        print("      * PredictionReportGenerator (Outcome-free Markdown briefings & JSON exports)")
+        print("      * FIA Countback Tiebreakers, Elimination & MonteCarloChampionshipForecaster")
+        print("  - Release Verification:     [docs/PACE_1.0_RELEASE_REPORT.md] (Phase 8 / v1.0.0)")
         return 0
 
     if args.collect_circuit_history:
@@ -1472,6 +1468,8 @@ def main() -> int:
         print("=" * 105)
 
         return 0
+
+    if args.run_models:
         import pandas as pd
         from src.features.pipeline import FeaturePipeline
         from src.evaluation.backtest import WalkForwardBacktester

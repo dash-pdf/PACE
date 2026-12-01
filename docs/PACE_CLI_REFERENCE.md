@@ -106,8 +106,9 @@ All commands are invoked from the repository root using the project virtual envi
 
 ### 3.1 `--run-models` / `--backtest`
 - **Syntax:** `./venv/bin/python main.py --run-models --horizon H3`
-- **Purpose:** Intended to run `WalkForwardBacktester.run_backtest()` and persist `data/processed/phase3_benchmark_results.parquet`.
-- **Current `v1.0.0` Limitation:** Registered in `argparse`, **but unreachable in `main.py`** because its handler body (`main.py:1475-1507`) follows the `return 0` of `--integration-report` without an `if args.run_models:` guard. Use `WalkForwardBacktester` directly in Python (`src/evaluation/backtest.py`) or run `pytest tests/test_walk_forward_backtest.py`.
+- **Purpose:** Executes `WalkForwardBacktester.run_backtest()` across historical events, prints the model comparison summary and paired Wilcoxon signed-rank significance results, and persists `data/processed/phase3_benchmark_results.parquet`.
+- **Prerequisites:** Core 5 historical Parquet files and writable `data/processed/`.
+- **Mode:** Mutating (writes `data/processed/phase3_benchmark_results.parquet`).
 
 ### 3.2 `--run-ablation`
 - **Syntax:** `./venv/bin/python main.py --run-ablation --horizon H3`
