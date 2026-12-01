@@ -23,7 +23,7 @@ All commands are invoked from the repository root using the project virtual envi
 ### 1.2 `--version`
 - **Syntax:** `./venv/bin/python main.py --version`
 - **Purpose:** Prints the CLI version string registered in `argparse` and exits.
-- **Output:** `PACE 0.5.0-dev (Stage 5.6: Cross-Source Integration & Data Reconciliation)` *(Note: the `--version` string in `main.py` was not bumped for the `v1.0.0` release tag).*
+- **Output:** `PACE 1.0.0 (Universal Race & Season Prediction)`
 - **Mode:** Read-only.
 
 ### 1.3 `--status`

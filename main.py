@@ -635,7 +635,7 @@ def main() -> int:
     parser.add_argument(
         "--version",
         action="version",
-        version="PACE 0.5.0-dev (Stage 5.6: Cross-Source Integration & Data Reconciliation)",
+        version="PACE 1.0.0 (Universal Race & Season Prediction)",
     )
 
     args = parser.parse_args()
@@ -644,7 +644,7 @@ def main() -> int:
     print("PACE: Predictive Analytics for Competitive Evaluation")
     print("Formula 1 Race Finishing Position Prediction System")
     print("=" * 70)
-    print("Current Phase: PACE 1.0 (Phase 5: Multi-Source Intelligence & Data Infrastructure)")
+    print("Current Phase: PACE 1.0.0 (Universal Race & Season Prediction)")
     print("=" * 70)
 
     if args.status:
