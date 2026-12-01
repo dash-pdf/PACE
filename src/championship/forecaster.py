@@ -169,6 +169,7 @@ class MonteCarloChampionshipForecaster:
         driver_strengths: Optional[Dict[str, float]] = None,
         what_if_scenarios: Optional[Sequence[WhatIfScenario]] = None,
         mc_laps_per_round: int = 50,
+        fallback_dnf_prob: float = 0.08,
     ) -> ChampionshipForecastResult:
         """Forecast WDC and WCC outcomes across rounds (as_of_round + 1 .. total_rounds)."""
         if n_simulations < 1:
@@ -261,7 +262,9 @@ class MonteCarloChampionshipForecaster:
         if fallback_rounds:
             limitations.append(
                 f"Rounds {fallback_rounds} had no pre-computed MonteCarloResult or event features; "
-                "simulated via Plackett-Luce Gumbel-Max from prior standings/strengths."
+                f"simulated via Plackett-Luce Gumbel-Max from cumulative season points with "
+                f"fallback_dnf_prob={fallback_dnf_prob:.2f} and {n_simulations} Monte Carlo draws "
+                "(see mcse_title for finite-sample uncertainty)."
             )
 
         # Build fallback driver utilities from explicit strengths or current championship points
@@ -269,7 +272,7 @@ class MonteCarloChampionshipForecaster:
             fallback_utils = np.array([float(driver_strengths.get(d, 0.0)) for d in all_drivers], dtype=float)
         else:
             max_pts = max(base_d_pts.values()) if base_d_pts else 1.0
-            scale = max(1.0, max_pts / 4.0)
+            scale = max(1.0, max_pts / 3.0)
             fallback_utils = np.array([base_d_pts[d] / scale for d in all_drivers], dtype=float)
 
         scenario_map: Dict[int, WhatIfScenario] = {sc.round_num: sc for sc in (what_if_scenarios or [])}
@@ -315,10 +318,19 @@ class MonteCarloChampionshipForecaster:
 
                 # Grand Prix session
                 gp_locks = sc.driver_overrides if sc else None
+                dnf_drivers: set[str] = set()
                 if r_num in resolved_round_mc:
                     gp_order = _sample_permutation_from_mc_result(resolved_round_mc[r_num], all_drivers, rng, locked_positions=gp_locks)
                 else:
-                    gp_order = _sample_gumbel_permutation(all_drivers, fallback_utils, rng, locked_positions=gp_locks)
+                    # Sample fallback race DNF tail risk for unlocked drivers
+                    effective_utils = fallback_utils.copy()
+                    if fallback_dnf_prob > 0.0:
+                        locked_set = set(gp_locks.keys()) if gp_locks else set()
+                        for idx_d, drv_name in enumerate(all_drivers):
+                            if drv_name not in locked_set and rng.uniform(0.0, 1.0) < fallback_dnf_prob:
+                                dnf_drivers.add(drv_name)
+                                effective_utils[idx_d] -= 20.0
+                    gp_order = _sample_gumbel_permutation(all_drivers, effective_utils, rng, locked_positions=gp_locks)
 
                 for drv, pos in gp_order.items():
                     if 1 <= pos <= 25:
@@ -326,7 +338,7 @@ class MonteCarloChampionshipForecaster:
                     con = drv_to_con.get(drv)
                     if con in sim_c_cnt and 1 <= pos <= 25:
                         sim_c_cnt[con][pos - 1] += 1
-                    if 1 <= pos <= len(gp_pts_dist):
+                    if drv not in dnf_drivers and 1 <= pos <= len(gp_pts_dist):
                         pts = float(gp_pts_dist[pos - 1])
                         sim_d_pts[drv] += pts
                         if con in sim_c_pts:

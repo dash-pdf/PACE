@@ -416,8 +416,8 @@ class TrafficOvertakingEngine:
         net_pace_delta = base_pace_delta + tyre_grip_delta + drs_advantage
 
         # 4. Check whether attacker actually launches a move
-        # Requires positive or near-zero delta (not being dropped by faster car)
-        if net_pace_delta < -0.20 and not has_drs and tyre_age_diff < 5:
+        # tyre_grip_delta is already included in net_pace_delta
+        if net_pace_delta < 0.25:
             return OvertakeAttemptResult(
                 attempted=False,
                 success=False,
@@ -432,7 +432,7 @@ class TrafficOvertakingEngine:
             )
 
         # 5. Logistic Probability of Success
-        scale = 0.35
+        scale = 0.30
         effective_threshold = cfg.overtake_threshold_s + defender_defensive_rating
         z = (net_pace_delta - effective_threshold) / scale
 

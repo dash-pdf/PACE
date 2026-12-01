@@ -72,7 +72,7 @@ class StrategyEngine:
         4. Tyre allocation constraints (restricted available sets).
         """
         # 1. High Degradation / High Stress Archetype: 2-Stop
-        is_high_deg = circuit_tyre_stress > 3.6 or (driver_deg_rate is not None and driver_deg_rate >= 0.075)
+        is_high_deg = circuit_tyre_stress > 4.6 or (driver_deg_rate is not None and driver_deg_rate >= 0.085)
         is_fast_out_of_position = grid_position >= 15 and pace_advantage is not None and pace_advantage >= 0.40
 
         if strategy_archetype == "2stop" or is_high_deg or is_fast_out_of_position:
@@ -165,12 +165,22 @@ class StrategyEngine:
 
         # 2. Opportunistic Safety Car / VSC Pit Stop:
         # Under SC/VSC, pit loss is reduced by ~45% (~10-12s advantage on track).
+        # Consume the next scheduled stop and rebalance remaining stints rather than adding an extra stop.
         is_neutralised = race.race_mode in (RaceMode.SAFETY_CAR, RaceMode.VSC)
-        if is_neutralised and car.tyre_age >= max(8, int(profile.cliff_lap * 0.35)):
-            if len(stint_plan.compounds) == 2 and race.current_lap < int(race.total_laps * 0.50):
-                # Adjust remaining stint
-                rem = race.total_laps - race.current_lap
-                stint_plan.stint_lengths = [race.current_lap, rem]
+        if (
+            is_neutralised
+            and car.pit_stops_count < stint_plan.total_stops
+            and car.tyre_age >= max(8, int(profile.cliff_lap * 0.35))
+        ):
+            rem = max(1, race.total_laps - race.current_lap)
+            rem_stints = stint_plan.total_stops - car.pit_stops_count
+            if rem_stints >= 1:
+                prefix = list(stint_plan.stint_lengths[: car.pit_stops_count])
+                current_stint_len = max(1, race.current_lap - sum(prefix))
+                even_len = rem // rem_stints
+                tail = [even_len] * rem_stints
+                tail[-1] += rem - sum(tail)
+                stint_plan.stint_lengths = prefix + [current_stint_len] + tail
             return True
 
         # 3. Scheduled Pit Lap from Stint Plan

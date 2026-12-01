@@ -344,7 +344,13 @@ def _run_championship_forecast(
     )
     print("=" * 105)
     print(res.driver_forecast.head(10).to_string(index=False))
-    print(f"\nProbability Conservation Valid: {cons['is_valid']}")
+    print(
+        f"\nRemaining Rounds: {len(res.remaining_rounds)} | Remaining Sprints: {len(res.remaining_sprint_rounds)} "
+        f"({res.remaining_sprint_rounds}) | Max Remaining Pts: {res.elimination_report_drivers.max_remaining_points:.1f}"
+    )
+    print(f"Probability Conservation Valid: {cons['is_valid']}")
+    for lim in res.limitations:
+        print(f"Assumption / Note: {lim}")
     return 0
 
 
@@ -1540,55 +1546,77 @@ def main() -> int:
         return _run_championship_forecast(args)
 
     if args.simulate_race:
-        import pandas as pd
-        import numpy as np
         from src.features.pipeline import FeaturePipeline
-        from src.models.statistical import RidgePositionRegressor
+        from src.models.ranker import XGBoostLambdaMARTRanker
         from src.simulation.engine import BaselineRaceSimulator
+        from src.simulation.circuit_profiles import get_circuit_profile
 
-        print(f"\nInitializing Phase 4 Race Simulator: Season {args.target_season} Round {args.target_round} (Horizon: {args.horizon})...")
+        print(f"\nInitializing Phase 4 Race Simulator: Season {args.target_season} Round {args.target_round} (Horizon: {args.horizon}, Seed: {args.seed})...")
         rr = pd.read_parquet("data/historical/historical_race_results.parquet")
         q = pd.read_parquet("data/historical/historical_qualifying.parquet")
         laps = pd.read_parquet("data/historical/historical_laps.parquet")
         app = pd.read_parquet("data/historical/driver_circuit/driver_circuit_appearances.parquet")
         circ = pd.read_parquet("data/historical/driver_circuit/circuit_characteristics.parquet")
+        prac_path = Path("data/historical/historical_practice_laps.parquet")
+        sess_path = Path("data/historical/historical_sessions.parquet")
+        prac = pd.read_parquet(prac_path) if prac_path.exists() else None
+        sess = pd.read_parquet(sess_path) if sess_path.exists() else None
 
-        pipeline = FeaturePipeline(rr, q, laps, app, circ)
-        event_df = pipeline.compile_features_for_event(
+        min_season = max(1950, int(args.target_season) - 5)
+        rr_win = rr[rr["season"] >= min_season]
+        q_win = q[q["season"] >= min_season] if "season" in q.columns else q
+        laps_win = laps[laps["season"] >= min_season] if "season" in laps.columns else laps
+
+        pipeline = FeaturePipeline(rr_win, q_win, laps_win, app, circ, historical_practice_laps=prac, sessions_df=sess)
+        bundle = pipeline.compile_event_bundle(
             season=args.target_season,
             round_num=args.target_round,
             horizon=args.horizon,
         )
 
-        if event_df.empty:
+        if bundle.X.empty:
             print(f"Error: No data available for Season {args.target_season} Round {args.target_round}")
             return 1
 
-        feature_cols = [
-            "dpi_rating", "dpi_uncertainty", "driver_starts", "cpi_pole_gap_pct",
-            "cpi_reliability", "circuit_affinity_mean", "circuit_length_km",
-            "grid_position", "grid_x_overtaking",
-        ]
+        event_df = bundle.X.copy()
+        for col in ("driver_id", "constructor_id", "circuit_id", "layout_id"):
+            if col in bundle.metadata.columns and col not in event_df.columns:
+                event_df[col] = bundle.metadata[col].values
 
-        all_events = rr[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
+        feature_cols = [c for c in bundle.X.columns if c in event_df.columns]
+
+        all_events = rr_win[["season", "round"]].drop_duplicates().sort_values(["season", "round"]).values
         prior_events = [
             (int(s), int(r)) for s, r in all_events
             if (s < args.target_season) or (s == args.target_season and r < args.target_round)
         ]
 
-        train_dfs = [pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True) for s, r in prior_events[:15]]
-        train_dfs = [df for df in train_dfs if not df.empty]
+        train_dfs = []
+        groups = []
+        for s, r in prior_events[-15:]:
+            tr_df = pipeline.compile_features_for_event(s, r, horizon=args.horizon, include_outcomes=True)
+            if not tr_df.empty and len(tr_df) >= 10:
+                train_dfs.append(tr_df)
+                groups.append(len(tr_df))
+
+        if not train_dfs:
+            print("Error: Insufficient historical training data prior to target event.")
+            return 1
+
         full_train = pd.concat(train_dfs, ignore_index=True)
+        ranker = XGBoostLambdaMARTRanker(
+            n_estimators=80, max_depth=3, learning_rate=0.08, random_state=args.seed
+        )
+        ranker.fit(full_train[feature_cols].fillna(0.0), full_train["target_rank"].values, groups=groups)
+        event_df["predicted_utility"] = ranker.predict_utilities(event_df[feature_cols].fillna(0.0))
 
-        ridge = RidgePositionRegressor().fit(full_train[feature_cols].fillna(0.0), full_train["target_rank"].values)
-        raw_pred = ridge.model.predict(ridge.scaler.transform(event_df[feature_cols].fillna(0.0)))
-        event_df["predicted_utility"] = -raw_pred
+        circuit_id = str(event_df["circuit_id"].iloc[0]) if "circuit_id" in event_df.columns else bundle.availability.circuit_id
+        profile = get_circuit_profile(circuit_id)
+        circuit_length = float(event_df["circuit_length_km"].iloc[0]) if "circuit_length_km" in event_df.columns else profile.length_km
+        tyre_stress = float(event_df["tyre_stress_level"].iloc[0]) if "tyre_stress_level" in event_df.columns else profile.tyre_stress_level
+        base_lap_time = profile.base_lap_time_s
 
-        circuit_id = event_df["circuit_id"].iloc[0] if "circuit_id" in event_df.columns else "albert_park"
-        circuit_length = float(event_df["circuit_length_km"].iloc[0]) if "circuit_length_km" in event_df.columns else 5.278
-        base_lap_time = 82.0 if circuit_id == "albert_park" else 88.0
-
-        print(f"Simulating {args.laps} Laps at {circuit_id.replace('_', ' ').title()}...")
+        print(f"Simulating {args.laps} Laps at {profile.display_name} ({circuit_id}, stress={tyre_stress:.1f})...")
         simulator = BaselineRaceSimulator(utility_scaling_factor=0.05)
         sim_result = simulator.simulate_race(
             event_features=event_df,
@@ -1596,7 +1624,8 @@ def main() -> int:
             circuit_id=circuit_id,
             circuit_length_km=circuit_length,
             base_lap_time=base_lap_time,
-            random_seed=42,
+            tyre_stress_level=tyre_stress,
+            random_seed=args.seed,
         )
 
         df_class = sim_result.final_classification

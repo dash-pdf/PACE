@@ -497,14 +497,15 @@ class ChampionshipAnalytics:
     # -----------------------------------------------------------------------
 
     def get_sprint_rounds_for_season(self, season: int) -> List[int]:
-        """Return round numbers containing Sprint events for season from dataset or known calendar."""
+        """Return round numbers containing Sprint events for season from dataset and known calendar."""
+        observed: set[int] = set()
         if not self.df_sprints.empty and "season" in self.df_sprints.columns:
             sub = self.df_sprints[self.df_sprints["season"] == season]
             if not sub.empty and "round" in sub.columns:
-                return sorted([int(r) for r in sub["round"].unique()])
+                observed = {int(r) for r in sub["round"].unique()}
 
-        # Fallback to regulatory known schedule
-        return F1ScoringRules.get_known_sprint_rounds(season)
+        known = set(F1ScoringRules.get_known_sprint_rounds(season))
+        return sorted(observed | known)
 
     def get_remaining_sprints(self, season: int, as_of_round: int, total_rounds: int) -> int:
         """Count number of Sprint weekends remaining after target round."""

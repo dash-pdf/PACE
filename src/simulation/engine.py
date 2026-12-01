@@ -191,10 +191,14 @@ class BaselineRaceSimulator:
         race.update_running_positions_and_gaps()
 
         lap_chart_records = []
+        overtake_cooldown: Dict[str, int] = {}
 
         # 4. Lap-by-lap event-driven simulation loop
         for lap in range(1, total_laps + 1):
             race.current_lap = lap
+            for d_key in list(overtake_cooldown.keys()):
+                if overtake_cooldown[d_key] > 0:
+                    overtake_cooldown[d_key] -= 1
 
             # A. Dynamic Weather Evolution
             self.weather_engine.update_weather_state(
@@ -253,7 +257,7 @@ class BaselineRaceSimulator:
                             dispatcher=self.dispatcher,
                         )
                         if fail_res.is_stranded_on_track and enable_safety_car:
-                            neut = NeutralisationTrigger.SAFETY_CAR if (rng is not None and rng.uniform(0.0, 1.0) < 0.60) else NeutralisationTrigger.VSC
+                            neut = NeutralisationTrigger.SAFETY_CAR if (rng is not None and rng.uniform(0.0, 1.0) < 0.35) else NeutralisationTrigger.VSC
                             self.neutralisation_engine.trigger_neutralisation(
                                 trigger=neut,
                                 race=race,
@@ -403,9 +407,33 @@ class BaselineRaceSimulator:
                             continue
 
                         gap_to_def = max(0.0, attacker.elapsed_time - defender.elapsed_time)
-                        if gap_to_def <= 0.75:
-                            # Contact incident check during close battles
-                            if enable_incidents and not deterministic and gap_to_def <= 0.45:
+                        if gap_to_def <= 0.75 and overtake_cooldown.get(attacker.driver_id, 0) == 0:
+                            att_pace = car_sector_times[attacker.driver_id][s_idx] / f_frac
+                            def_pace = car_sector_times[defender.driver_id][s_idx] / f_frac
+                            def_rating = self.traffic_engine.evaluate_defensive_rating(
+                                defender_utility=driver_utility_map.get(defender.driver_id, mean_utility),
+                                mean_utility=mean_utility,
+                                driver_cv=driver_cv_map.get(defender.driver_id, 0.003),
+                            )
+
+                            ot_res = self.traffic_engine.attempt_overtake(
+                                attacker=attacker,
+                                defender=defender,
+                                attacker_pace=att_pace,
+                                defender_pace=def_pace,
+                                gap_ahead=gap_to_def,
+                                has_drs=attacker.drs_active,
+                                defender_has_drs=defender.drs_active,
+                                sector=s_num,
+                                config=drs_config,
+                                defender_defensive_rating=def_rating,
+                                rng=rng,
+                                deterministic=deterministic,
+                            )
+
+                            # Evaluate wheel-to-wheel contact only when an overtake is actually attempted
+                            is_restart_lap = bool(race.sc_restart_lap and lap == race.sc_restart_lap)
+                            if ot_res.attempted and enable_incidents and not deterministic and not is_restart_lap and gap_to_def <= 0.45:
                                 contact_res = self.incident_engine.evaluate_overtake_contact(
                                     attacker=attacker,
                                     defender=defender,
@@ -433,39 +461,16 @@ class BaselineRaceSimulator:
                                             dispatcher=self.dispatcher,
                                             rng=rng,
                                         )
-                                    # If terminal collision, skip normal pass execution
                                     if not attacker.status.is_active or not defender.status.is_active:
                                         continue
-
-                            att_pace = car_sector_times[attacker.driver_id][s_idx] / f_frac
-                            def_pace = car_sector_times[defender.driver_id][s_idx] / f_frac
-                            def_rating = self.traffic_engine.evaluate_defensive_rating(
-                                defender_utility=driver_utility_map.get(defender.driver_id, mean_utility),
-                                mean_utility=mean_utility,
-                                driver_cv=driver_cv_map.get(defender.driver_id, 0.003),
-                            )
-
-                            ot_res = self.traffic_engine.attempt_overtake(
-                                attacker=attacker,
-                                defender=defender,
-                                attacker_pace=att_pace,
-                                defender_pace=def_pace,
-                                gap_ahead=gap_to_def,
-                                has_drs=attacker.drs_active,
-                                defender_has_drs=defender.drs_active,
-                                sector=s_num,
-                                config=drs_config,
-                                defender_defensive_rating=def_rating,
-                                rng=rng,
-                                deterministic=deterministic,
-                            )
 
                             if ot_res.success:
                                 attacker.overtakes_made += 1
                                 defender.times_overtaken += 1
+                                overtake_cooldown[defender.driver_id] = 3
 
-                                car_sector_times[attacker.driver_id][s_idx] -= 0.22
-                                car_sector_times[defender.driver_id][s_idx] += 0.22
+                                car_sector_times[attacker.driver_id][s_idx] -= 0.42
+                                car_sector_times[defender.driver_id][s_idx] += 0.42
 
                                 ordered_active[i], ordered_active[i - 1] = ordered_active[i - 1], ordered_active[i]
 

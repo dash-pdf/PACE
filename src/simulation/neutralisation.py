@@ -112,10 +112,10 @@ class NeutralisationEngine:
 
         leader = ordered_active[0]
 
-        # Trailing cars compress into queue
+        # Trailing cars compress into queue (0.85s - 1.60s spacing avoids unrealistic bumper-to-bumper pileups)
         current_time = leader.elapsed_time
         for pos_idx, car in enumerate(ordered_active[1:], 2):
-            gap = float(rng.uniform(0.65, 1.25)) if rng is not None else 0.85
+            gap = float(rng.uniform(0.85, 1.60)) if rng is not None else 1.10
             current_time += gap
             car.elapsed_time = current_time
 

@@ -21,14 +21,14 @@ logger = logging.getLogger("pace.simulation.realism")
 
 # Authoritative empirical Formula 1 benchmarks (derived from 2021-2025 FIA race records)
 HISTORICAL_F1_BENCHMARKS = {
-    "safety_cars_per_race": {"mean": 0.85, "min_plausible": 0.0, "max_plausible": 3.0},
-    "vsc_per_race": {"mean": 0.65, "min_plausible": 0.0, "max_plausible": 2.5},
-    "red_flags_per_race": {"mean": 0.15, "min_plausible": 0.0, "max_plausible": 1.0},
-    "mechanical_dnfs_per_race": {"mean": 1.45, "min_plausible": 0.2, "max_plausible": 4.5},
-    "incident_dnfs_per_race": {"mean": 0.95, "min_plausible": 0.0, "max_plausible": 3.5},
-    "total_dnfs_per_race": {"mean": 2.40, "min_plausible": 0.5, "max_plausible": 6.5},
-    "overtakes_per_race": {"mean": 42.0, "min_plausible": 8.0, "max_plausible": 150.0},
-    "pit_stops_per_race": {"mean": 32.0, "min_plausible": 18.0, "max_plausible": 65.0},
+    "safety_cars_per_race": {"mean": 0.85, "min_plausible": 0.0, "max_plausible": 1.80, "max_ratio": 2.15},
+    "vsc_per_race": {"mean": 0.65, "min_plausible": 0.0, "max_plausible": 1.40, "max_ratio": 2.15},
+    "red_flags_per_race": {"mean": 0.15, "min_plausible": 0.0, "max_plausible": 0.60, "max_ratio": 4.00},
+    "mechanical_dnfs_per_race": {"mean": 1.45, "min_plausible": 0.2, "max_plausible": 3.00, "max_ratio": 2.10},
+    "incident_dnfs_per_race": {"mean": 0.95, "min_plausible": 0.0, "max_plausible": 2.20, "max_ratio": 2.35},
+    "total_dnfs_per_race": {"mean": 2.40, "min_plausible": 0.5, "max_plausible": 4.50, "max_ratio": 1.90},
+    "overtakes_per_race": {"mean": 42.0, "min_plausible": 8.0, "max_plausible": 90.0, "max_ratio": 2.15},
+    "pit_stops_per_race": {"mean": 32.0, "min_plausible": 18.0, "max_plausible": 52.0, "max_ratio": 1.65},
 }
 
 
@@ -40,6 +40,7 @@ class SimulationRealismAuditor:
         """Compares Monte Carlo event frequencies against empirical Formula 1 historical ranges."""
         stats = mc_result.event_frequencies
         audit_results = {}
+        failure_reasons: List[str] = []
         all_passed = True
 
         mapping = {
@@ -54,18 +55,26 @@ class SimulationRealismAuditor:
         }
 
         for stat_key, bench_key in mapping.items():
-            sim_val = stats.get(stat_key, 0.0)
+            sim_val = float(stats.get(stat_key, 0.0))
             bench = HISTORICAL_F1_BENCHMARKS[bench_key]
-            in_range = bool(bench["min_plausible"] <= sim_val <= bench["max_plausible"])
+            in_bounds = bool(bench["min_plausible"] <= sim_val <= bench["max_plausible"])
             ratio_to_norm = float(sim_val / bench["mean"]) if bench["mean"] > 0 else 1.0
+            within_ratio = bool(ratio_to_norm <= bench.get("max_ratio", float("inf")))
+            in_range = in_bounds and within_ratio
 
             if not in_range:
                 all_passed = False
+                failure_reasons.append(
+                    f"{bench_key}={sim_val:.2f} outside plausible bounds "
+                    f"[{bench['min_plausible']}, {bench['max_plausible']}] "
+                    f"(ratio={ratio_to_norm:.2f}x vs norm {bench['mean']}, max_ratio={bench['max_ratio']}x)."
+                )
 
             audit_results[bench_key] = {
                 "simulated_mean": round(sim_val, 3),
                 "historical_norm": bench["mean"],
                 "plausible_range": [bench["min_plausible"], bench["max_plausible"]],
+                "max_ratio": bench.get("max_ratio"),
                 "in_plausible_range": in_range,
                 "ratio_to_historical": round(ratio_to_norm, 2),
             }
@@ -73,6 +82,7 @@ class SimulationRealismAuditor:
         return {
             "all_frequencies_plausible": all_passed,
             "detailed_audit": audit_results,
+            "failure_reasons": failure_reasons,
             "n_simulations_evaluated": mc_result.n_simulations,
         }
 

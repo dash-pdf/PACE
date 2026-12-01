@@ -54,9 +54,9 @@ class IncidentEngine:
 
     def __init__(
         self,
-        base_lap_incident_rate: float = 0.0008,
-        turn1_incident_prob: float = 0.055,
-        overtake_contact_prob: float = 0.025,
+        base_lap_incident_rate: float = 0.0005,
+        turn1_incident_prob: float = 0.045,
+        overtake_contact_prob: float = 0.006,
     ):
         self.base_rate = base_lap_incident_rate
         self.turn1_prob = turn1_incident_prob
@@ -152,13 +152,13 @@ class IncidentEngine:
 
         # Collision occurred!
         draw_sev = rng.uniform(0.0, 1.0) if rng is not None else 0.5
-        if draw_sev < 0.20:
+        if draw_sev < 0.12:
             # Multi-car terminal crash
             severity = IncidentSeverity.MULTI_CAR_COLLISION
             attacker.retire(lap=race.current_lap, reason=CarStatus.DNF_INCIDENT)
             defender.retire(lap=race.current_lap, reason=CarStatus.DNF_INCIDENT)
             neut = NeutralisationTrigger.SAFETY_CAR
-        elif draw_sev < 0.45:
+        elif draw_sev < 0.30:
             # Single car suspension damage (terminal for attacker or defender)
             severity = IncidentSeverity.SUSPENSION_TERMINAL
             victim = attacker if (rng is not None and rng.uniform(0.0, 1.0) < 0.5) else defender
@@ -166,7 +166,7 @@ class IncidentEngine:
             victim.retire(lap=race.current_lap, reason=CarStatus.DNF_INCIDENT)
             survivor.damage_factor = min(2.0, survivor.damage_factor + 0.60)
             neut = NeutralisationTrigger.SAFETY_CAR
-        elif draw_sev < 0.70:
+        elif draw_sev < 0.55:
             # Puncture from carbon wing contact
             severity = IncidentSeverity.PUNCTURE
             attacker.damage_factor = min(2.0, attacker.damage_factor + 0.45)
