@@ -1,140 +1,116 @@
-# PACE 1.0 — Complete Capability Inventory
+# PACE 1.0 — Exhaustive Capability Inventory
 
-**Release:** `v1.0.0`  
-**Scope:** Full functional inventory of all implemented, partial, and deferred capabilities in PACE beyond single-race finishing position prediction.
+**Repository `HEAD`:** `f284e0b` (`main`) | **Release Tag:** `v1.0.0` (`ba1f4af`)  
 
----
-
-## Summary Status Legend
-- **Implemented:** Complete in `v1.0.0` and verified by unit/integration tests.
-- **Implemented (with scope/coverage limits):** Core logic complete; bounded by local dataset coverage or explicit design scope.
-- **Deferred / Not Implemented:** Explicitly excluded from `v1.0.0` or currently blocked by a known gap.
+This guide inventories every implemented, partial, broken, and deferred capability across PACE, including Python APIs and internal modules not exposed via `main.py`.
 
 ---
 
-## 1. Multi-Source Data Ingestion, Canonical Registry & Reconciliation
+## Status & Access Taxonomy
+- **Access:** `CLI` (invokable from `main.py`), `PYTHON_API` (importable public class/function), `INTERNAL` (called inside pipelines).
+- **Status:** `IMPLEMENTED`, `PARTIAL`, `BROKEN`, `DEFERRED`, `UNAVAILABLE`.
 
-| Capability | Status | Primary Modules |
+---
+
+## 1. Historical Data Ingestion, Storage & Validation
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| FastF1 Seasonal & Session Ingestion (2023–2026) | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `HistoricalDataPipeline` (`src/data/pipeline.py`), `FastF1Collector` (`src/data/fastf1_collector.py`) |
+| Kaggle Historical Archive Integration (1950–2024/2026) | `PYTHON_API` | `IMPLEMENTED` | `KaggleAcquisitionManager`, `KaggleImporter`, `HistoricalDataReconciler`, `HistoricalIntelligenceExpander`, `run_kaggle_historical_integration()` (`src/data/kaggle_importer.py`) |
+| Jolpica API Client & Ingestion | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `JolpicaClient`, `JolpicaIngestionEngine` (`src/data/jolpica_client.py`) |
+| OpenF1 Race Intelligence & Selective Telemetry | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `OpenF1Client`, `OpenF1IngestionEngine` (`src/data/openf1_client.py`), `OpenF1RaceIntelligence` (`src/data/openf1_analytics.py`) |
+| TUM Racetrack Database Client & Ingestion | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `TUMClient` (`src/data/tum_client.py`), `TUMIngestionEngine` (`src/data/tum_ingestion.py`) |
+| Schema & Physical Anomaly Validation Gates | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `validate_*` & `ValidationReport` (`src/data/validation.py`), `schemas.py` |
+| Parquet & JSON Storage Layer | `INTERNAL`, `PYTHON_API` | `IMPLEMENTED` | `src/data/storage.py` (`save_parquet`, `load_parquet`, `compile_historical_dataset`, path helpers) |
+
+- **Notes & Gaps:** `run_kaggle_historical_integration()` has no CLI flag in `main.py` (`--collect-data` only runs FastF1 `HistoricalDataPipeline`).
+
+---
+
+## 2. Canonical Registry, Reconciliation, Quality & Lineage
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| Canonical Entity Registry & Era/Layout Versioning | `CLI`, `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `CanonicalEntityRegistry`, `resolve_driver`, `resolve_constructor`, `resolve_circuit`, `resolve_event`, `resolve_circuit_layout`, `get_driver_substitutions`, `get_constructor_lineage`, `resolve_constructor_for_season` (`src/data/canonical_registry.py`) |
+| Cross-Source Reconciliation (5-Source) | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `CrossSourceReconciler` (`src/data/cross_source_reconciler.py`), `JolpicaReconciler` (`src/data/jolpica_reconciler.py`), `TUMReconciler` (`src/data/tum_reconciler.py`) |
+| OpenF1 vs FastF1 Stint Reconciliation | `PYTHON_API` (`CLI` `BROKEN`) | `PARTIAL` | `OpenF1Reconciler` (`src/data/openf1_reconciler.py`) works in Python, but `main.py --openf1-reconcile` (`main.py:1120`) passes `(o_st, o_st)` to itself |
+| Source Authority & Unified Data Contracts | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `SourceAuthorityMatrix` (`src/data/source_authority.py`), 13 `DataContractMetadata` schemas (`src/data/unified_contracts.py`) |
+| Multi-Dimensional Data Quality Scorecard | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `DataQualityEvaluator` (`src/data/quality_framework.py`) |
+| Provenance & Data Lineage Ledger | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `DataLineageTracker` (`src/data/data_lineage.py`) — inline provenance + `data_lineage.parquet` ledger |
+
+---
+
+## 3. Driver, Constructor & Driver-Circuit Analytics
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| Glicko-2 Driver Performance Index (DPI) | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `Glicko2Engine`, `Glicko2Rating` (`src/features/dpi.py`) |
+| Bradley-Terry Paired Choice Driver Model | `PYTHON_API` | `IMPLEMENTED` | `BradleyTerryEngine` (`src/features/dpi.py`) — not exposed in CLI |
+| Teammate Qualifying & Race Deltas + Clean-Air Controls | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `calculate_teammate_qualifying_deltas()`, `filter_clean_air_laps()`, `compute_clean_air_teammate_pace()`, `calculate_teammate_race_deltas()` (`src/features/dpi.py`) |
+| Rookie Learning Curve & Pace Consistency CV | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `calculate_rookie_learning_factor()`, `calculate_pace_consistency_cv()` (`src/features/dpi.py`) |
+| Constructor Performance Index (CPI) & Stint Degradation | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `calculate_constructor_qualifying_pole_gap()`, `calculate_constructor_reliability()`, `calculate_constructor_rolling_trend()`, `infer_stint_latent_fuel_state()`, `calculate_circuit_fuel_sensitivity()`, `estimate_tyre_degradation_huber()` (`src/features/cpi.py`) |
+| Career Driver-Circuit Intelligence & Empirical Bayes Affinity | `CLI`, `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `DriverCircuitIntelligence`, `get_regulation_era()` (`src/data/driver_circuit.py`), `EmpiricalBayesCircuitAffinity`, `extract_circuit_topology_features()` (`src/features/driver_circuit.py`) |
+
+- **Limitations:** `filter_clean_air_laps()` activates `gap_to_ahead_ms` filtering only when that column is present in `laps_df` (missing in `historical_laps.parquet`, where Lap 1, pit-out, and `>1.15x` median outlier filtering still apply).
+
+---
+
+## 4. Telemetry Engineering & Circuit Geometry
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| Cutoff-Isolated Telemetry Feature Extraction (`REQ-G2`) | `PYTHON_API` | `IMPLEMENTED` *(limited local coverage)* | `TelemetryFeatureExtractor`, `TelemetryCoverageReport` (`src/analytics/telemetry.py`) |
+| Differential Circuit Geometry & Curvature Spectra (`REQ-D1`, `REQ-D2`) | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `CircuitGeometryProcessor`, `CircuitGeometryAnalysis`, `CurvatureSpectrum`, `CornerProfile`, `StraightSegment` (`src/features/circuit_geometry.py`) |
+| Reusable Circuit Calibration Profiles (`REQ-D3`) | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `CircuitCalibrationProfile`, `CIRCUIT_CALIBRATION_PROFILES`, `get_circuit_profile()` (`src/simulation/circuit_profiles.py`) |
+
+- **Limitations:** `data/historical/historical_practice_laps.parquet` locally covers only Round 1 of 2023–2026 (4 events); other rounds report `telemetry_available=False` and leave telemetry features `NaN`.
+
+---
+
+## 5. Temporal Cutoff Isolation, Coverage & Leakage Auditing
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| Two-Layer Temporal Cutoff (`H1`/`H2`/`H3`, Sprint-Aware) | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `PredictionCutoff`, `IsolationMode`, `resolve_prediction_cutoff()`, `filter_prior_records()`, `filter_target_practice_laps()`, `filter_target_qualifying()`, `filter_target_sprint()` (`src/features/cutoff.py`) |
+| Event Data Readiness & Support Classifier | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `EventDataAuditor`, `EventDataAvailability`, `EventSupportStatus` (`src/data/event_availability.py`) |
+| Outcome-Free Feature Compilation (`FeatureBundle`) | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `FeaturePipeline.compile_event_bundle()` (`include_outcomes=False` default) (`src/features/pipeline.py`) |
+
+- **Limitations:** Historical replays default to `IsolationMode.EVENT_TIME_ONLY` unless a verified publication-time snapshot (`cutoff_timestamp_utc` + `has_verified_publication_snapshot=True`) is supplied.
+
+---
+
+## 6. Predictive Models, Calibration, Simulation & Evaluation
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| Tier 1–4 Ranking & Statistical Models | `PYTHON_API`, `CLI` (subset) | `IMPLEMENTED` | `GridOrderBaseline`, `ChampionshipStandingsBaseline`, `RollingConstructorBaseline` (`src/models/baselines.py`); `RidgePositionRegressor`, `OrdinalLogisticModel`, `HierarchicalLMMRanker` (`src/models/statistical.py`); `XGBoostPairwiseRanker`, `XGBoostLambdaMARTRanker`, `ChronologicalBootstrapRanker`, `RankPermutationSolver` (`src/models/ranker.py`) |
+| Calibrated DNF & Complete Outcome Space | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `CalibratedDNFModel`, `CompleteOutcomeSpaceEngine` (`src/models/dnf.py`) |
+| Event-Driven Lap-by-Lap Race Simulator | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `BaselineRaceSimulator` (`src/simulation/engine.py`) + `tyres.py`, `fuel.py`, `strategy.py`, `pit_model.py`, `traffic.py`, `reliability.py`, `incidents.py`, `neutralisation.py`, `weather.py`, `rules.py`, `pace_model.py`, `events.py`, `state.py` |
+| Parallel Monte Carlo Engine & Macro Realism Auditor | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `MonteCarloSimulationEngine`, `MonteCarloResult` (`src/simulation/monte_carlo.py`), `SimulationRealismAuditor` (`src/simulation/realism.py`) |
+| Walk-Forward Backtester (`run_backtest`, `run_multi_horizon_backtest`) | `CLI` (single horizon), `PYTHON_API` | `IMPLEMENTED` | `WalkForwardBacktester` (`src/evaluation/backtest.py`) |
+| Probability Calibration & Temperature Scaling | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `TemperatureScaler`, `ProbabilityCalibrationEvaluator`, `brier_score`, `binary_log_loss`, `multiclass_log_loss`, `compute_reliability_curve` (`src/evaluation/calibration.py`) |
+| Evaluation Metrics & Wilcoxon Significance | `PYTHON_API`, `INTERNAL` | `IMPLEMENTED` | `calculate_race_mae`, `calculate_spearman_rho`, `calculate_kendall_tau`, `calculate_top_k_hit_rate`, `paired_wilcoxon_test`, `evaluate_race_predictions` (`src/evaluation/metrics.py`) |
+| LOGO Feature Ablation & Local Attribution Explainer | `CLI` (`--run-ablation`), `PYTHON_API` | `IMPLEMENTED` | `FeatureAblationStudy` (`src/evaluation/ablation.py`), `PredictionExplainer` (`src/evaluation/explainability.py`) |
+
+---
+
+## 7. Championship Analytics & Generalized Reporting
+
+| Capability | Access | Status | Implementation |
+| :--- | :---: | :---: | :--- |
+| Season-Aware Standings (1950–2026), FIA Countback & Elimination | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `ChampionshipAnalytics`, `F1ScoringRules`, `apply_fia_countback_tiebreak()`, `MathematicalEliminationReport` (`src/data/championship_analytics.py`) |
+| Points Progression & Outcome Evaluation | `PYTHON_API` | `IMPLEMENTED` | `get_points_progression()`, `evaluate_championship_outcomes()` (`src/data/championship_analytics.py`) |
+| Monte Carlo Title Forecaster & What-If Scenarios | `CLI` (forecast), `PYTHON_API` (`WhatIfScenario`) | `IMPLEMENTED` | `MonteCarloChampionshipForecaster`, `ChampionshipForecastResult`, `WhatIfScenario` (`src/championship/forecaster.py`) |
+| Outcome-Free Markdown & JSON Report Export | `CLI`, `PYTHON_API` | `IMPLEMENTED` | `PredictionReportGenerator`, `slugify_event_name()` (`src/reporting/generator.py`) |
+
+---
+
+## 8. Deferred, Unavailable, or Broken Items
+
+| Item | Status | Details |
 | :--- | :---: | :--- |
-| FastF1 Seasonal & Session Ingestion | **Implemented** | [`src/data/fastf1_collector.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/fastf1_collector.py), [`src/data/pipeline.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/pipeline.py) |
-| Kaggle Historical Archive Import (1950–2024/2026) | **Implemented** | [`src/data/kaggle_importer.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/kaggle_importer.py) |
-| Jolpica API Ingestion & Reconciliation | **Implemented** | [`src/data/jolpica_client.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/jolpica_client.py), [`src/data/jolpica_reconciler.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/jolpica_reconciler.py) |
-| OpenF1 Race Intelligence & Selective Telemetry | **Implemented** | [`src/data/openf1_client.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/openf1_client.py), [`src/data/openf1_analytics.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/openf1_analytics.py), [`src/data/openf1_reconciler.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/openf1_reconciler.py) |
-| TUM Racetrack Database Ingestion & Reconciliation | **Implemented** | [`src/data/tum_client.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/tum_client.py), [`src/data/tum_ingestion.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/tum_ingestion.py), [`src/data/tum_reconciler.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/tum_reconciler.py) |
-| Canonical Entity Registry & Era/Layout Resolution | **Implemented** | [`src/data/canonical_registry.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/canonical_registry.py) |
-| Cross-Source Reconciliation, Quality & Lineage | **Implemented** | [`src/data/cross_source_reconciler.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/cross_source_reconciler.py), [`src/data/quality_framework.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/quality_framework.py), [`src/data/data_lineage.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/data_lineage.py) |
-
-- **What it does:** Normalizes drivers, constructors, circuits, versioned circuit layouts (e.g., `vegas:2023_present`), driver substitutions, and constructor lineages across all 5 external sources; reconciles overlapping domains using `SourceAuthority`; evaluates completeness/consistency/validity/reconciliation coverage; and records inline + ledger provenance (`data_lineage.parquet`).
-- **Inputs & Outputs:** Consumes FastF1, Kaggle CSVs, Jolpica/OpenF1 APIs, and TUM CSVs; produces typed Parquet datasets under `data/historical/`, `data_quality_scorecard.parquet`, `cross_source_discrepancies.parquet`, and `data_lineage.parquet`.
-- **How to invoke:** CLI flags `--collect-data`, `--validate-data`, `--jolpica-*`, `--openf1-*`, `--tum-*`, `--integration-*`.
-
----
-
-## 2. Driver Performance & Clean-Air Teammate Analytics
-
-- **Status:** **Implemented** (with `gap_to_ahead_ms` traffic filtering conditional on column availability).
-- **Modules:** [`src/features/dpi.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/features/dpi.py)
-- **Capabilities:**
-  - `Glicko2Engine`: Chronological paired-comparison driver skill (`rating`, `rd`, `volatility`, `starts`) propagated across teammate changes.
-  - `calculate_teammate_qualifying_deltas()`: Compares teammates in their best mutually reached session (Q1/Q2/Q3).
-  - `calculate_teammate_race_deltas()` + `filter_clean_air_laps()` + `compute_clean_air_teammate_pace()`: Separates unforced crashes from asymmetric mechanical DNFs (`is_confounded`), excludes Lap 1, pit-out laps, outlier laps (`> 1.15x` median), and dirty-air laps (`gap_to_ahead_ms < 1500.0` when present), computing `clean_air_pace_delta_pct` without fabricating missing lap data.
-  - `calculate_rookie_learning_factor()`: Non-linear experience curve decoupled from veteran uncertainty.
-- **How to invoke:** Used internally by `FeaturePipeline` (`src/features/pipeline.py`) or imported directly in Python.
-
----
-
-## 3. Constructor Performance & Driver-Circuit Affinity
-
-- **Status:** **Implemented**.
-- **Modules:** [`src/features/cpi.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/features/cpi.py), [`src/data/driver_circuit.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/driver_circuit.py), [`src/features/driver_circuit.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/features/driver_circuit.py)
-- **Capabilities:**
-  - `CPI`: Constructor qualifying pole deficit (`cpi_pole_gap_pct`), rolling development trend, mechanical reliability (`cpi_reliability`), and stint tyre degradation slopes.
-  - `Driver-Circuit Affinity`: Career appearances (`--collect-circuit-history`), regulation-era classification, and Empirical Bayes hierarchical shrinkage (`circuit_affinity_mean`, `circuit_affinity_se`) across temporal weighting hypotheses.
-
----
-
-## 4. High-Resolution Telemetry Engineering (`REQ-G2`)
-
-- **Status:** **Implemented (with local coverage limits)**.
-- **Module:** [`src/analytics/telemetry.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/analytics/telemetry.py) (`TelemetryFeatureExtractor`, `TelemetryCoverageReport`)
-- **What it does:** Extracts cutoff-isolated straight-line speed trap (`st_speed`, `i1_speed`, `i2_speed`), technical-sector pace (`sector_2_seconds + sector_3_seconds`), aero speed-vs-downforce trade-off (`telem_aero_tradeoff_index`), and prior race-lap CV (`telem_prior_lap_cv`).
-- **Temporal & Non-Fabrication Guarantees:** `H1` forbids target-weekend practice telemetry; `H2` restricts to FP1/FP2; `H3` includes FP3; missing measurements remain `NaN` with explicit `TelemetryCoverageReport`.
-- **Local Coverage Limit:** `data/historical/historical_practice_laps.parquet` locally covers Round 1 of 2023–2026 (4 events); other rounds report `telemetry_available=False`.
-- **How to invoke:** Python API `TelemetryFeatureExtractor.extract_for_event(cutoff, participants, ...)`; `main.py --predict-race` also passes `historical_practice_laps.parquet` into `FeaturePipeline`.
-
----
-
-## 5. Circuit Geometry Intelligence & Reusable Calibration Profiles (`REQ-D1`, `REQ-D2`, `REQ-D3`)
-
-- **Status:** **Implemented**.
-- **Modules:** [`src/features/circuit_geometry.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/features/circuit_geometry.py), [`src/simulation/circuit_profiles.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/circuit_profiles.py)
-- **What it does:**
-  - Computes centerline arc length, heading, curvature ($\kappa$), corner radius, track width, corner speed categories (`low`/`medium`/`high`), straight segments, and `CurvatureSpectrum` from TUM coordinates.
-  - Provides `CIRCUIT_CALIBRATION_PROFILES` and `get_circuit_profile(circuit_id)` unifying track length, longest straight, downforce demand, tyre warm-up latency, pit transit loss, and DRS profile—preserving Las Vegas (`vegas` / `las_vegas`, 6.201 km, 1.9 km straight, `20.5` s pit loss, cold night warm-up latency) as a reusable venue profile alongside `monza`, `monaco`, `silverstone`, `spa`, `bahrain`, and `albert_park`, plus `CircuitCalibrationProfile.from_tum_geometry()`.
-- **How to invoke:** CLI `--tum-geometry --circuit <id>`, `--tum-circuits`, `--tum-reconcile`, or Python `get_circuit_profile()`.
-
----
-
-## 6. Stochastic Lap-by-Lap Race Simulation & Monte Carlo Engine
-
-- **Status:** **Implemented**.
-- **Modules:** [`src/simulation/engine.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/engine.py), [`src/simulation/monte_carlo.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/monte_carlo.py), [`src/simulation/tyres.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/tyres.py), [`src/simulation/fuel.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/fuel.py), [`src/simulation/strategy.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/strategy.py), [`src/simulation/pit_model.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/pit_model.py), [`src/simulation/traffic.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/traffic.py), [`src/simulation/reliability.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/reliability.py), [`src/simulation/incidents.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/incidents.py), [`src/simulation/neutralisation.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/neutralisation.py), [`src/simulation/weather.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/weather.py), [`src/simulation/rules.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/rules.py), [`src/simulation/realism.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/realism.py)
-- **What it does:** Simulates the full grid lap-by-lap with non-linear tyre wear cliffs, fuel burn-off, undercut/overcut pit strategy, wake/DRS overtaking, mechanical bathtub hazards, Turn 1 / overtake collisions, Safety Car / VSC / Red Flag state machine, dynamic moisture & crossover pit stops, and FIA 90% distance & two-compound adjudication. `MonteCarloSimulationEngine` runs $N$ parallel/seeded ensembles, producing doubly-stochastic $N_{\text{grid}} \times N_{\text{grid}}$ position matrices, MCSE bounds, convergence traces, and macro realism audits (`SimulationRealismAuditor`).
-- **How to invoke:** CLI `--simulate-race` (single run), `--monte-carlo [N]` / `--predict-race --monte-carlo [N]`.
-
----
-
-## 7. Multi-Model Ranking, DNF Decomposition & Complete Outcome Space
-
-- **Status:** **Implemented**.
-- **Modules:** [`src/models/baselines.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/models/baselines.py), [`src/models/statistical.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/models/statistical.py), [`src/models/ranker.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/models/ranker.py), [`src/models/dnf.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/models/dnf.py)
-- **Capabilities:** Grid-order/championship/constructor baselines, Ridge & Ordinal Logistic models, `XGBoostPairwiseRanker`, `XGBoostLambdaMARTRanker` with Plackett-Luce / Gumbel-Max posterior permutation sampling, and `CalibratedDNFModel` + `CompleteOutcomeSpaceEngine` enforcing $\sum P(\text{Classified } k) + P(\text{DNF}) = 1.0$.
-
----
-
-## 8. Walk-Forward Backtesting, Calibration, Ablation & Explainability
-
-- **Status:** **Implemented**.
-- **Modules:** [`src/evaluation/backtest.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/backtest.py), [`src/evaluation/calibration.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/calibration.py), [`src/evaluation/metrics.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/metrics.py), [`src/evaluation/ablation.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/ablation.py), [`src/evaluation/explainability.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/evaluation/explainability.py)
-- **Capabilities:**
-  - `WalkForwardBacktester`: Chronological expanding-window evaluation across `H1`/`H2`/`H3` (`run_multi_horizon_backtest`), strict post-prediction outcome attachment, paired Wilcoxon signed-rank significance tests, and explicit `skipped_events` / `limitations` tracking.
-  - `ProbabilityCalibrationEvaluator`: Brier scores, log loss, ECE, MCE, and Temperature Scaling.
-  - `FeatureAblationStudy`: Leave-One-Group-Out (`LOGO`) ablation (`--run-ablation`).
-  - `PredictionExplainer`: Local additive attribution narratives per driver.
-
----
-
-## 9. Temporal Cutoff Isolation, Coverage & Leakage Auditing
-
-- **Status:** **Implemented**.
-- **Modules:** [`src/features/cutoff.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/features/cutoff.py), [`src/data/event_availability.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/event_availability.py), [`src/features/pipeline.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/features/pipeline.py)
-- **What it does:** Enforces `PredictionCutoff` across `H1`/`H2`/`H3` (including Sprint weekends), separates `X`, `y=None`, and `metadata` in `FeatureBundle` (`include_outcomes=False` default), classifies readiness via `EventDataAuditor` (`FULLY_SUPPORTED`, `SUPPORTED_MISSING_OPTIONAL`, `LIMITED_HISTORICAL_COVERAGE`, `UNSUPPORTED_EVENT`, `INSUFFICIENT_DATA`), and honestly tags `IsolationMode` (`EVENT_TIME_ONLY` vs `AS_KNOWN_AT_THE_TIME`).
-
----
-
-## 10. Championship Standings, FIA Countback, What-If & Monte Carlo Title Forecasting
-
-- **Status:** **Implemented** *(pre-2010 dropped-score rules excluded from remaining-round simulator)*.
-- **Modules:** [`src/data/championship_analytics.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/data/championship_analytics.py), [`src/championship/forecaster.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/championship/forecaster.py)
-- **Capabilities:**
-  - `ChampionshipAnalytics`: Historical 1950–2026 scoring rules (`F1ScoringRules`), sprint detection, as-of WDC/WCC standings with full FIA countback tiebreakers (`apply_fia_countback_tiebreak`), and mathematical elimination reports (`compute_elimination_status`, `compute_constructor_elimination_status`).
-  - `MonteCarloChampionshipForecaster`: Mid-season WDC/WCC Monte Carlo forecasting integrating `MonteCarloResult`s or `WhatIfScenario` overrides, enforcing strict `round <= as_of_round` isolation and exact probability conservation ($\sum P(\text{Title}) = 1.0$, doubly-stochastic rank matrices).
-- **How to invoke:** CLI `--jolpica-standings`, `--forecast-championship` (standalone or combined with `--predict-race --monte-carlo`).
-
----
-
-## 11. Generalized Reporting & Uncertainty Quantification
-
-- **Status:** **Implemented**.
-- **Module:** [`src/reporting/generator.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/reporting/generator.py) (`PredictionReportGenerator`)
-- **What it does:** Exports outcome-free `round_{round:02d}_{slug}_{horizon}_briefing.md` and `..._prediction.json` containing predicted order, expected/classified/median/mode positions, full PMFs, win/podium/top-5/points/DNF probabilities, P05–P95 / IQR / std / entropy / MCSE, explanations, cutoff metadata, `EventDataAvailability`, mathematical consistency, macro realism, and disclosed limitations.
-- **How to invoke:** CLI `--predict-race ... --export-report [--report-dir reports]`.
-
----
-
-## 12. Deferred, Partial, or Known Unavailable Capabilities in `v1.0.0`
-
-1. **Live In-Race Re-Evaluation Pipeline (`REQ-F2`):** **Not Implemented / Deferred post-1.0.** Mid-race re-entry from live OpenF1 state into `BaselineRaceSimulator` is not implemented.
-2. **`AS_KNOWN_AT_THE_TIME` Replay Snapshots:** Supported by `PredictionCutoff`, but historical replays default to `EVENT_TIME_ONLY` unless a verified publication-time snapshot is supplied.
-3. **Full-Season Practice Telemetry:** Local `historical_practice_laps.parquet` only covers Round 1 of 2023–2026.
-4. **Pre-2010 Dropped-Score Championship Rules:** `F1ScoringRules` covers historical points tables, but `MonteCarloChampionshipForecaster` does not model best-N-of-M dropped-score rules.
+| Live In-Race OpenF1 Re-Evaluation (`REQ-F2`) | `DEFERRED` | Mid-race re-simulation from live OpenF1 state is not implemented in `v1.0.0`. |
+| `--openf1-reconcile` FastF1 Comparison | `BROKEN` (`CLI`) | `main.py:1120` compares `(o_st, o_st)` instead of OpenF1 vs FastF1; `OpenF1Reconciler` works via `PYTHON_API`. |
+| Pre-2010 Dropped-Score Championship Rules | `PARTIAL` | `F1ScoringRules` models historical points tables, but `MonteCarloChampionshipForecaster` does not model best-N-of-M dropped-score rules. |
+| CLI Lookback & Simulation Shortcuts | `PARTIAL` | `--predict-race` scopes lookback to 5 seasons / 15 prior events; `--simulate-race` slices `prior_events[:15]` and hardcodes `random_seed=42`. |
