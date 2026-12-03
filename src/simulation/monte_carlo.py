@@ -377,6 +377,7 @@ class MonteCarloSimulationEngine:
         total_red_flags = 0.0
         total_mechanical_dnfs = 0.0
         total_incident_dnfs = 0.0
+        total_non_retirement_incidents = 0.0
         total_overtakes = 0.0
         total_pit_stops = 0.0
 
@@ -397,6 +398,7 @@ class MonteCarloSimulationEngine:
             total_red_flags += summary.get("red_flag_deployments", 0)
             total_mechanical_dnfs += summary.get("mechanical_dnfs", 0)
             total_incident_dnfs += summary.get("incident_dnfs", 0)
+            total_non_retirement_incidents += summary.get("non_retirement_incidents", 0)
             total_overtakes += summary.get("total_overtakes", 0)
             total_pit_stops += summary.get("total_pit_stops", 0)
 
@@ -537,6 +539,7 @@ class MonteCarloSimulationEngine:
             "mean_mechanical_dnfs_per_race": float(total_mechanical_dnfs / n_sims),
             "mean_incident_dnfs_per_race": float(total_incident_dnfs / n_sims),
             "mean_total_dnfs_per_race": float((total_mechanical_dnfs + total_incident_dnfs) / n_sims),
+            "mean_non_retirement_incidents_per_race": float(total_non_retirement_incidents / n_sims),
             "mean_overtakes_per_race": float(total_overtakes / n_sims),
             "mean_pit_stops_per_race": float(total_pit_stops / n_sims),
         }

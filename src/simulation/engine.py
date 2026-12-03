@@ -270,6 +270,43 @@ class BaselineRaceSimulator:
                                 rng=rng,
                             )
 
+            # D2. Per-Lap Solo / Unforced Incident Checks (green-flag only, excluding Lap 1 and SC restart lap)
+            is_restart_lap_solo = bool(race.sc_restart_lap is not None and lap == race.sc_restart_lap)
+            if enable_incidents and not deterministic and lap >= 2 and race.race_mode == RaceMode.GREEN and not is_restart_lap_solo:
+                for car in race.cars.values():
+                    if not car.status.is_active:
+                        continue
+                    if race.race_mode != RaceMode.GREEN:
+                        break
+                    solo_res = self.incident_engine.evaluate_solo_incident(
+                        car=car,
+                        race=race,
+                        rng=rng,
+                        deterministic=deterministic,
+                    )
+                    if solo_res and solo_res.occurred:
+                        if solo_res.time_loss_s > 0.0 and car.status.is_active:
+                            car.elapsed_time += solo_res.time_loss_s
+                        self.dispatcher.emit(
+                            SimulationEvent(
+                                event_type=EventType.INCIDENT,
+                                lap=lap,
+                                driver_id=car.driver_id,
+                                constructor_id=car.constructor_id,
+                                track_position=car.track_position,
+                                elapsed_time=car.elapsed_time,
+                                details=solo_res.details,
+                            )
+                        )
+                        if enable_safety_car and solo_res.neutralisation_recommended != NeutralisationTrigger.NONE:
+                            self.neutralisation_engine.trigger_neutralisation(
+                                trigger=solo_res.neutralisation_recommended,
+                                race=race,
+                                cause=f"solo_incident_{car.driver_id}",
+                                dispatcher=self.dispatcher,
+                                rng=rng,
+                            )
+
             # E. Strategic Pit Stop Decisions
             for car in race.cars.values():
                 if not car.status.is_active:
@@ -582,6 +619,11 @@ class BaselineRaceSimulator:
         total_lappings = sum(car.times_lapped for car in race.cars.values())
         mech_dnfs = sum(1 for car in race.cars.values() if car.status == CarStatus.DNF_MECHANICAL)
         inc_dnfs = sum(1 for car in race.cars.values() if car.status == CarStatus.DNF_INCIDENT)
+        non_ret_inc = sum(
+            1
+            for e in self.dispatcher.events
+            if e.event_type == EventType.INCIDENT and not e.details.get("is_terminal", False)
+        )
         sc_count = sum(1 for e in self.dispatcher.events if e.event_type == EventType.SAFETY_CAR_DEPLOYED)
         vsc_count = sum(1 for e in self.dispatcher.events if e.event_type == EventType.VSC_DEPLOYED)
         weather_changes = sum(1 for e in self.dispatcher.events if e.event_type == EventType.WEATHER_CHANGE)
@@ -596,6 +638,7 @@ class BaselineRaceSimulator:
             "total_lappings": total_lappings,
             "mechanical_dnfs": mech_dnfs,
             "incident_dnfs": inc_dnfs,
+            "non_retirement_incidents": non_ret_inc,
             "safety_car_deployments": sc_count,
             "vsc_deployments": vsc_count,
             "weather_changes": weather_changes,
