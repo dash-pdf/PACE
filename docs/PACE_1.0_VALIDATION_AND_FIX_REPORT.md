@@ -75,3 +75,39 @@
 - **Full Test Suite (`./venv/bin/pytest`):** **200 passed**, 0 failed, 0 skipped (76.73s), including 4 new regression tests in [`tests/test_validation_fixes.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/tests/test_validation_fixes.py).
 - **Non-Blocking Warning:** 1 third-party `DeprecationWarning` in [`tests/test_collector_logic.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/tests/test_collector_logic.py#L13) (`pd.Timedelta(seconds=90.123)` under installed pandas/NumPy). Severity: Low; no functional impact.
 - **Remaining Limitation (Overtaking Count on High-DRS Tracks / Tight Utilities):** With `utility_scaling_factor = 0.05` and `XGBoostLambdaMARTRanker`, `mean_overtakes_per_race` (`106.78` at Silverstone; `96.5` at Bahrain; `98.8` at Monza) still exceeds the tightened `90.0` (`2.15x`) realism cap, and the hardened `SimulationRealismAuditor` now accurately flags those runs (`Realism Plausible: False`) instead of silently passing them.
+
+---
+
+## 4. Overtaking Model Calibration Follow-Up
+
+### Root Causes Diagnosed
+1. **DRS Double-Counting & `1 / f_frac` Amplification (`src/simulation/engine.py`):** Pass 1 subtracted `drs_gain` from `car_sector_times[attacker][s_idx]`, Pass 2 divided `car_sector_times / f_frac` (`~0.30`, inflating `drs_gain` ~3.3x), and `attempt_overtake()` added `drs_advantage = +0.35s` a second time.
+2. **Single-Lap Execution Noise in Overtake Pace (`src/simulation/engine.py` + `pace_model.py`):** `car_sector_times` contained `rng.normal(0, consistency_cv * base_lap_time)` (up to `0.60s` std dev per car), creating `~1.06–1.54s` fake `net_pace_delta` spikes between equal cars.
+3. **Pair-Level Re-Overtake Ping-Pong (`src/simulation/engine.py`):** Only a 3-lap global `overtake_cooldown` existed, allowing `35–40` repeated pair exchanges per race (`~34%` of all overtakes).
+
+### Targeted Corrections
+- [`src/simulation/engine.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/src/simulation/engine.py):
+  - Computed noise-free, pre-DRS/pre-wake `car_true_pace` (`deterministic=True`) for `attempt_overtake()` while keeping stochastic execution noise in lap-time progression.
+  - Added 6-lap `pair_cooldown[(defender, attacker)]` (bypassed only when `tyre_age_diff >= 6` or `def_pace - att_pace >= 0.80s`) and `±0.45s` (`0.90s`) post-overtake separation.
+- [`tests/test_overtaking_calibration.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/tests/test_overtaking_calibration.py): Added 3 regression tests covering pace-differential eligibility, SC/VSC/wet DRS blocking, noise isolation, and pair cooldown enforcement.
+
+### Before-and-After Validation (`seed=42`, `XGBoostLambdaMARTRanker` H3)
+
+#### Single-Race Diagnostic (`seed=42`)
+| Circuit (Laps) | Total Overtakes (Before → After) | Overtakes / Lap | Repeat Pair Passes | Mean Net Delta (s) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Bahrain 2024** (`57`) | `116 → 54` | `2.04 → 0.95` | `40 → 13` | `1.539 → 0.569` |
+| **Silverstone 2024** (`52`) | `102 → 32` | `1.96 → 0.62` | `35 → 3` | `1.258 → 0.722` |
+| **Monza 2024** (`53`) | `113 → 50` | `2.13 → 0.94` | `38 → 8` | `1.296 → 0.634` |
+
+#### 5,000-Simulation Monte Carlo Validation (`N=5,000`, `seed=42`)
+| Circuit | `overtakes` (Before → After) | `SC` | `VSC` | `Total DNF` (`Inc`) | `Pit Stops` | `Math Valid` | `Realism Plausible` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Bahrain 2024** | `96.5 → 45.94` | `0.424` | `0.665` | `1.529` (`0.148`) | `35.52` | `True` | **`True`** |
+| **Silverstone 2024** | `106.78 → 31.83` | `0.390` | `0.620` | `1.415` (`0.135`) | `33.10` | `True` | **`True`** |
+| **Monza 2024** | `98.8 → 45.34` | `0.389` | `0.635` | `1.427` (`0.123`) | `33.53` | `True` | **`True`** |
+
+### Updated Testing Audit & Trade-Off Note
+- **Full Test Suite (`./venv/bin/pytest`):** **203 passed**, 0 failed, 0 skipped (102.78s).
+- **Non-Blocking Warning:** 1 pre-existing `DeprecationWarning` at [`tests/test_collector_logic.py`](file:///Users/venkateswarannatarajan/Darsh/Projects/PACE/tests/test_collector_logic.py#L13) (`pd.Timedelta(seconds=90.123)`). Severity: Low; no functional impact.
+- **Observed Trade-Off:** Because `overtake_contact_prob = 0.006` only evaluates on genuine `ot_res.attempted` passes under noise-free `car_true_pace`, `mean_incident_dnfs_per_race` is `0.123–0.148` (inside `[0.0, 2.20]` `plausible_range`, but lower than the `0.95` historical F1 norm since single-car unforced off-track errors are modeled only via Turn 1 scramble and `base_lap_incident_rate` is not yet wired per-lap).

@@ -192,6 +192,7 @@ class BaselineRaceSimulator:
 
         lap_chart_records = []
         overtake_cooldown: Dict[str, int] = {}
+        pair_cooldown: Dict[Tuple[str, str], int] = {}
 
         # 4. Lap-by-lap event-driven simulation loop
         for lap in range(1, total_laps + 1):
@@ -199,6 +200,9 @@ class BaselineRaceSimulator:
             for d_key in list(overtake_cooldown.keys()):
                 if overtake_cooldown[d_key] > 0:
                     overtake_cooldown[d_key] -= 1
+            for p_key in list(pair_cooldown.keys()):
+                if pair_cooldown[p_key] > 0:
+                    pair_cooldown[p_key] -= 1
 
             # A. Dynamic Weather Evolution
             self.weather_engine.update_weather_state(
@@ -289,8 +293,9 @@ class BaselineRaceSimulator:
                     )
                     driver_stint_deg_rates[d_id] = new_deg_rate
 
-            # F. Compute Nominal Pace for Active Cars
+            # F. Compute Nominal Pace & True Underlying Pace (noise-free for overtake evaluation)
             car_sector_times: Dict[str, List[float]] = {}
+            car_true_pace: Dict[str, float] = {}
             for car in race.cars.values():
                 if not car.status.is_active:
                     continue
@@ -310,10 +315,23 @@ class BaselineRaceSimulator:
                     rng=rng,
                     deterministic=deterministic,
                 )
+                true_lap_time = self.pace_model.compute_lap_time(
+                    car=car,
+                    race=race,
+                    driver_utility=u_i,
+                    mean_utility=mean_utility,
+                    consistency_cv=cv_i,
+                    stint_deg_rate=stint_deg,
+                    fuel_sensitivity=fuel_sens,
+                    rng=None,
+                    deterministic=True,
+                )
                 if lap == 1:
                     standing_start_delay = 3.50 + (car.grid_position - 1) * 0.12
                     nom_lap_time += standing_start_delay
+                    true_lap_time += standing_start_delay
 
+                car_true_pace[d_id] = float(true_lap_time)
                 car_sector_times[d_id] = [float(f * nom_lap_time) for f in sector_fractions]
 
             # G. Simulate Micro-Sectors (S1, S2, S3)
@@ -407,9 +425,14 @@ class BaselineRaceSimulator:
                             continue
 
                         gap_to_def = max(0.0, attacker.elapsed_time - defender.elapsed_time)
-                        if gap_to_def <= 0.75 and overtake_cooldown.get(attacker.driver_id, 0) == 0:
-                            att_pace = car_sector_times[attacker.driver_id][s_idx] / f_frac
-                            def_pace = car_sector_times[defender.driver_id][s_idx] / f_frac
+                        pair_cd = pair_cooldown.get((attacker.driver_id, defender.driver_id), 0)
+                        tyre_offset = defender.tyre_age - attacker.tyre_age
+                        # Use noise-free true pace (utility + tyre + fuel + damage) for overtake evaluation
+                        att_pace = car_true_pace[attacker.driver_id]
+                        def_pace = car_true_pace[defender.driver_id]
+                        pair_blocked = (pair_cd > 0) and (tyre_offset < 6) and ((def_pace - att_pace) < 0.80)
+
+                        if gap_to_def <= 0.75 and overtake_cooldown.get(attacker.driver_id, 0) == 0 and not pair_blocked:
                             def_rating = self.traffic_engine.evaluate_defensive_rating(
                                 defender_utility=driver_utility_map.get(defender.driver_id, mean_utility),
                                 mean_utility=mean_utility,
@@ -468,9 +491,10 @@ class BaselineRaceSimulator:
                                 attacker.overtakes_made += 1
                                 defender.times_overtaken += 1
                                 overtake_cooldown[defender.driver_id] = 3
+                                pair_cooldown[(defender.driver_id, attacker.driver_id)] = 6
 
-                                car_sector_times[attacker.driver_id][s_idx] -= 0.42
-                                car_sector_times[defender.driver_id][s_idx] += 0.42
+                                car_sector_times[attacker.driver_id][s_idx] -= 0.45
+                                car_sector_times[defender.driver_id][s_idx] += 0.45
 
                                 ordered_active[i], ordered_active[i - 1] = ordered_active[i - 1], ordered_active[i]
 
